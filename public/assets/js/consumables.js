@@ -1708,7 +1708,6 @@
 
   function buildMultiSheetXlsxBlob(year) {
     const yearItems = getItemsForYear(year);
-    const cols = ["A", "B", "C", "D", "E", "F", "G"];
 
     function inlineStrCell(ref, styleIdx, text) {
       return '<c r="' + ref + '" s="' + styleIdx + '" t="inlineStr"><is><t xml:space="preserve">' + xmlSafe(text) + "</t></is></c>";
@@ -1719,69 +1718,128 @@
     function emptyCell(ref, styleIdx) {
       return '<c r="' + ref + '" s="' + styleIdx + '"/>';
     }
+    function qtyOrStrCell(ref, styleIdx, qtyStr) {
+      const s = String(qtyStr || "").trim();
+      return /^\d+(?:\.\d+)?$/.test(s) ? numCell(ref, styleIdx, s) : inlineStrCell(ref, styleIdx, s);
+    }
 
-    function buildWorksheetXml(month) {
-      const mItems = yearItems.filter(function (it) { return Number(it.month) === month; });
-      const rowCount = Math.max(21, mItems.length);
+    function buildSheetXmlFromList(sheetItems, subTitleText, includeSheetCol) {
+      const batches = buildExcelBatches(sheetItems);
+      const lastCol = includeSheetCol ? "H" : "G";
+      const cols = includeSheetCol ? ["A", "B", "C", "D", "E", "F", "G", "H"] : ["A", "B", "C", "D", "E", "F", "G"];
+      const headerLabels = includeSheetCol
+        ? ["NO", "SHEET", "TGL TERIMA", "NAMA BARANG", "JUMLAH UNIT", "RUANGAN/UNIT", "TGL PEMASANGAN", "KETERANGAN"]
+        : ["NO", "TGL TERIMA", "NAMA BARANG", "JUMLAH UNIT", "RUANGAN/UNIT", "TGL PEMASANGAN", "KETERANGAN"];
+
       const rowsXml = [];
+      const merges = ["A1:" + lastCol + "1", "A2:" + lastCol + "2", "A3:" + lastCol + "3"];
 
       rowsXml.push('<row r="1" ht="24" customHeight="1">' + inlineStrCell("A1", 1, "CATATAN PENGENDALIAN BARANG HABIS PAKAI") + "</row>");
-      rowsXml.push('<row r="2" ht="22" customHeight="1">' + inlineStrCell("A2", 2, "INSTALASI IT TAHUN " + year) + "</row>");
-      rowsXml.push('<row r="3" ht="20" customHeight="1">' + inlineStrCell("A3", 3, "BULAN : " + MONTHS_ID[month].toUpperCase()) + "</row>");
-      rowsXml.push('<row r="4" ht="12" customHeight="1"/>');
-
-      const headerLabels = ["NO", "TGL TERIMA", "NAMA BARANG", "JUMLAH UNIT", "RUANGAN/UNIT", "TGL PEMASANGAN", "KETERANGAN"];
+      rowsXml.push('<row r="2" ht="22" customHeight="1">' + inlineStrCell("A2", 2, "INSTALASI IT SIMRS TAHUN " + year) + "</row>");
+      rowsXml.push('<row r="3" ht="20" customHeight="1">' + inlineStrCell("A3", 3, subTitleText) + "</row>");
+      rowsXml.push('<row r="4" ht="10" customHeight="1"/>');
       rowsXml.push('<row r="5" ht="28" customHeight="1">' + headerLabels.map(function (lbl, ci) {
         return inlineStrCell(cols[ci] + "5", 4, lbl);
       }).join("") + "</row>");
 
-      rowsXml.push('<row r="6" ht="10" customHeight="1">' + cols.map(function (c) {
-        return emptyCell(c + "6", 5);
-      }).join("") + "</row>");
-
-      for (let i = 0; i < rowCount; i++) {
-        const rNum = 7 + i;
-        const rec = mItems[i] || null;
-        if (rec) {
-          const qtyStr = String(rec.quantity || "").trim();
-          const qtyCell = /^\d+(?:\.\d+)?$/.test(qtyStr)
-            ? numCell("D" + rNum, 6, qtyStr)
-            : inlineStrCell("D" + rNum, 6, qtyStr);
-          rowsXml.push('<row r="' + rNum + '" ht="20" customHeight="1">' +
-            numCell("A" + rNum, 6, i + 1) +
-            inlineStrCell("B" + rNum, 6, formatDateDisplay(rec.receivedDate)) +
-            inlineStrCell("C" + rNum, 7, rec.itemName || "") +
-            qtyCell +
-            inlineStrCell("E" + rNum, 7, rec.roomUnit || "") +
-            inlineStrCell("F" + rNum, 6, formatDateDisplay(rec.installDate)) +
-            inlineStrCell("G" + rNum, 7, rec.notes || "") +
-          "</row>");
-        } else {
-          rowsXml.push('<row r="' + rNum + '" ht="19" customHeight="1">' +
-            numCell("A" + rNum, 6, i + 1) +
-            emptyCell("B" + rNum, 6) +
-            emptyCell("C" + rNum, 7) +
-            emptyCell("D" + rNum, 6) +
-            emptyCell("E" + rNum, 7) +
-            emptyCell("F" + rNum, 6) +
-            emptyCell("G" + rNum, 7) +
-          "</row>");
+      let rNum = 6;
+      if (batches.length === 0) {
+        for (let i = 0; i < 15; i++) {
+          const rowCells = [numCell("A" + rNum, 6, i + 1)];
+          for (let ci = 1; ci < cols.length; ci++) {
+            const st = (includeSheetCol && (ci === 3 || ci === 5 || ci === 7)) || (!includeSheetCol && (ci === 2 || ci === 4 || ci === 6)) ? 7 : 6;
+            rowCells.push(emptyCell(cols[ci] + rNum, st));
+          }
+          rowsXml.push('<row r="' + rNum + '" ht="19" customHeight="1">' + rowCells.join("") + "</row>");
+          rNum += 1;
         }
+      } else {
+        batches.forEach(function (batch) {
+          const batchStart = rNum;
+          batch.items.forEach(function (ig) {
+            const itemStart = rNum;
+            const targetRows = Math.min(Math.max(ig.rows.length, ig.unitTotal, 1), 100);
+
+            for (let k = 0; k < targetRows; k++) {
+              const rec = ig.rows[k] || null;
+              const isBatchFirst = rNum === batchStart;
+              const isItemFirst = rNum === itemStart;
+              const recRoom = rec ? String(rec.roomUnit || "").trim() : "";
+              const recInst = rec ? formatDateIndo(rec.installDate) : "";
+              const recNotes = rec ? String(rec.notes || "") : "";
+
+              if (includeSheetCol) {
+                rowsXml.push('<row r="' + rNum + '" ht="20" customHeight="1">' +
+                  (isBatchFirst ? numCell("A" + rNum, 6, batch.batchNo) : emptyCell("A" + rNum, 6)) +
+                  (isBatchFirst ? inlineStrCell("B" + rNum, 6, batch.sheetName) : emptyCell("B" + rNum, 6)) +
+                  (isBatchFirst ? inlineStrCell("C" + rNum, 6, formatDateIndo(batch.receivedDate)) : emptyCell("C" + rNum, 6)) +
+                  (isItemFirst ? inlineStrCell("D" + rNum, 7, ig.itemName || "") : emptyCell("D" + rNum, 7)) +
+                  (isItemFirst ? qtyOrStrCell("E" + rNum, 6, ig.quantity) : emptyCell("E" + rNum, 6)) +
+                  inlineStrCell("F" + rNum, 7, recRoom) +
+                  inlineStrCell("G" + rNum, 6, recInst) +
+                  inlineStrCell("H" + rNum, 7, recNotes) +
+                "</row>");
+              } else {
+                rowsXml.push('<row r="' + rNum + '" ht="20" customHeight="1">' +
+                  (isBatchFirst ? numCell("A" + rNum, 6, batch.batchNo) : emptyCell("A" + rNum, 6)) +
+                  (isBatchFirst ? inlineStrCell("B" + rNum, 6, formatDateIndo(batch.receivedDate)) : emptyCell("B" + rNum, 6)) +
+                  (isItemFirst ? inlineStrCell("C" + rNum, 7, ig.itemName || "") : emptyCell("C" + rNum, 7)) +
+                  (isItemFirst ? qtyOrStrCell("D" + rNum, 6, ig.quantity) : emptyCell("D" + rNum, 6)) +
+                  inlineStrCell("E" + rNum, 7, recRoom) +
+                  inlineStrCell("F" + rNum, 6, recInst) +
+                  inlineStrCell("G" + rNum, 7, recNotes) +
+                "</row>");
+              }
+              rNum += 1;
+            }
+
+            const itemEnd = rNum - 1;
+            if (itemEnd > itemStart) {
+              if (includeSheetCol) {
+                merges.push("D" + itemStart + ":D" + itemEnd);
+                merges.push("E" + itemStart + ":E" + itemEnd);
+              } else {
+                merges.push("C" + itemStart + ":C" + itemEnd);
+                merges.push("D" + itemStart + ":D" + itemEnd);
+              }
+            }
+          });
+
+          const batchEnd = rNum - 1;
+          if (batchEnd > batchStart) {
+            merges.push("A" + batchStart + ":A" + batchEnd);
+            merges.push("B" + batchStart + ":B" + batchEnd);
+            if (includeSheetCol) merges.push("C" + batchStart + ":C" + batchEnd);
+          }
+        });
       }
+
+      const colsXml = includeSheetCol
+        ? "<cols>" +
+            '<col min="1" max="1" width="6" customWidth="1"/>' +
+            '<col min="2" max="2" width="10" customWidth="1"/>' +
+            '<col min="3" max="3" width="18" customWidth="1"/>' +
+            '<col min="4" max="4" width="34" customWidth="1"/>' +
+            '<col min="5" max="5" width="13" customWidth="1"/>' +
+            '<col min="6" max="6" width="28" customWidth="1"/>' +
+            '<col min="7" max="7" width="18" customWidth="1"/>' +
+            '<col min="8" max="8" width="30" customWidth="1"/>' +
+          "</cols>"
+        : "<cols>" +
+            '<col min="1" max="1" width="6" customWidth="1"/>' +
+            '<col min="2" max="2" width="18" customWidth="1"/>' +
+            '<col min="3" max="3" width="34" customWidth="1"/>' +
+            '<col min="4" max="4" width="14" customWidth="1"/>' +
+            '<col min="5" max="5" width="28" customWidth="1"/>' +
+            '<col min="6" max="6" width="18" customWidth="1"/>' +
+            '<col min="7" max="7" width="30" customWidth="1"/>' +
+          "</cols>";
 
       return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        "<cols>" +
-          '<col min="1" max="1" width="6" customWidth="1"/>' +
-          '<col min="2" max="2" width="16" customWidth="1"/>' +
-          '<col min="3" max="3" width="34" customWidth="1"/>' +
-          '<col min="4" max="4" width="14" customWidth="1"/>' +
-          '<col min="5" max="5" width="28" customWidth="1"/>' +
-          '<col min="6" max="6" width="18" customWidth="1"/>' +
-          '<col min="7" max="7" width="30" customWidth="1"/>' +
-        "</cols>" +
+        colsXml +
         "<sheetData>" + rowsXml.join("") + "</sheetData>" +
-        '<mergeCells count="3"><mergeCell ref="A1:G1"/><mergeCell ref="A2:G2"/><mergeCell ref="A3:G3"/></mergeCells>' +
+        '<mergeCells count="' + merges.length + '">' + merges.map(function (ref) { return '<mergeCell ref="' + ref + '"/>'; }).join("") + "</mergeCells>" +
         '<pageSetup orientation="landscape" paperSize="9"/>' +
         "</worksheet>";
     }
@@ -1798,7 +1856,7 @@
       '<fills count="3">' +
         '<fill><patternFill patternType="none"/></fill>' +
         '<fill><patternFill patternType="gray125"/></fill>' +
-        '<fill><patternFill patternType="solid"><fgColor rgb="FFD9E1F2"/><bgColor indexed="64"/></patternFill></fill>' +
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFD6DCE5"/><bgColor indexed="64"/></patternFill></fill>' +
       "</fills>" +
       '<borders count="2">' +
         "<border><left/><right/><top/><bottom/><diagonal/></border>" +
@@ -1822,12 +1880,21 @@
     const workbookRels = [];
     const zipEntries = [];
 
+    // Sheet 1: MASTER
+    sheetOverrides.push('<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
+    workbookSheets.push('<sheet name="MASTER" sheetId="1" r:id="rId1"/>');
+    workbookRels.push('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>');
+    zipEntries.push({ name: "xl/worksheets/sheet1.xml", data: buildSheetXmlFromList(yearItems, "REKAP MASTER JANUARI - DESEMBER " + year, true) });
+
+    // Sheets 2..13: Jan..Des
     for (let m = 1; m <= 12; m++) {
+      const idx = m + 1;
       const shName = getSheetLabel(m, year);
-      sheetOverrides.push('<Override PartName="/xl/worksheets/sheet' + m + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
-      workbookSheets.push('<sheet name="' + xmlSafe(shName) + '" sheetId="' + m + '" r:id="rId' + m + '"/>');
-      workbookRels.push('<Relationship Id="rId' + m + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + m + '.xml"/>');
-      zipEntries.push({ name: "xl/worksheets/sheet" + m + ".xml", data: buildWorksheetXml(m) });
+      const mItems = yearItems.filter(function (it) { return Number(it.month) === m; });
+      sheetOverrides.push('<Override PartName="/xl/worksheets/sheet' + idx + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
+      workbookSheets.push('<sheet name="' + xmlSafe(shName) + '" sheetId="' + idx + '" r:id="rId' + idx + '"/>');
+      workbookRels.push('<Relationship Id="rId' + idx + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + idx + '.xml"/>');
+      zipEntries.push({ name: "xl/worksheets/sheet" + idx + ".xml", data: buildSheetXmlFromList(mItems, "BULAN : " + MONTHS_ID[m].toUpperCase(), false) });
     }
 
     const contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -1850,7 +1917,7 @@
     const wbRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       workbookRels.join("") +
-      '<Relationship Id="rId13" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+      '<Relationship Id="rId14" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
       "</Relationships>";
 
     zipEntries.unshift(
@@ -1894,26 +1961,46 @@
 
   function exportPdfDocument() {
     const scope = getScopedExportData();
-    const list = scope.list;
-    const totalRows = Math.max(scope.isSingleMonth ? 21 : list.length, list.length);
+    const batches = buildExcelBatches(scope.list);
     const bodyRows = [];
-    for (let i = 0; i < totalRows; i++) {
-      const it = list[i] || null;
-      if (it) {
-        bodyRows.push("<tr>" +
-          '<td class="c">' + (scope.isSingleMonth ? (i + 1) : (it.no || i + 1)) + "</td>" +
-          (!scope.isSingleMonth ? '<td class="c">' + safeText(it.sheetName || getSheetLabel(it.month, it.year)) + "</td>" : "") +
-          '<td class="c">' + safeText(formatDateDisplay(it.receivedDate)) + "</td>" +
-          "<td>" + safeText(it.itemName || "") + "</td>" +
-          '<td class="c">' + safeText(it.quantity || "") + "</td>" +
-          "<td>" + safeText(it.roomUnit || "") + "</td>" +
-          '<td class="c">' + safeText(formatDateDisplay(it.installDate)) + "</td>" +
-          "<td>" + safeText(it.notes || "") + "</td>" +
-        "</tr>");
-      } else {
-        bodyRows.push('<tr><td class="c">' + (i + 1) + "</td><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>");
+
+    if (batches.length === 0) {
+      for (let i = 1; i <= 15; i++) {
+        bodyRows.push('<tr><td class="c">' + i + "</td>" + (!scope.isSingleMonth ? "<td></td>" : "") + "<td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>");
       }
+    } else {
+      batches.forEach(function (batch) {
+        const batchRowInfos = [];
+        batch.items.forEach(function (ig) {
+          const targetRows = Math.min(Math.max(ig.rows.length, ig.unitTotal, 1), 60);
+          for (let k = 0; k < targetRows; k++) {
+            batchRowInfos.push({ ig: ig, rec: ig.rows[k] || null, itemSpan: k === 0 ? targetRows : 0 });
+          }
+        });
+        const batchSpan = batchRowInfos.length;
+        batchRowInfos.forEach(function (info, rIdx) {
+          let tr = "<tr" + (rIdx === 0 ? ' class="batch-top"' : "") + ">";
+          if (rIdx === 0) {
+            const bAttr = batchSpan > 1 ? ' rowspan="' + batchSpan + '"' : "";
+            tr += '<td class="c"' + bAttr + ">" + batch.batchNo + "</td>";
+            if (!scope.isSingleMonth) tr += '<td class="c"' + bAttr + ">" + safeText(batch.sheetName) + "</td>";
+            tr += '<td class="c"' + bAttr + ">" + safeText(formatDateIndo(batch.receivedDate)) + "</td>";
+          }
+          if (info.itemSpan > 0) {
+            const iAttr = info.itemSpan > 1 ? ' rowspan="' + info.itemSpan + '"' : "";
+            tr += "<td" + iAttr + ">" + safeText(info.ig.itemName || "") + "</td>";
+            tr += '<td class="c"' + iAttr + ">" + safeText(info.ig.quantity || "") + "</td>";
+          }
+          const rec = info.rec;
+          tr += "<td>" + safeText(rec ? (rec.roomUnit || "") : "") + "</td>";
+          tr += '<td class="c">' + safeText(rec ? formatDateIndo(rec.installDate) : "") + "</td>";
+          tr += "<td>" + safeText(rec ? (rec.notes || "") : "") + "</td>";
+          tr += "</tr>";
+          bodyRows.push(tr);
+        });
+      });
     }
+
     const html = '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8">' +
       "<title>Catatan Pengendalian Barang Habis Pakai - " + safeText(scope.label) + "</title><style>" +
       "@page{size:A4 landscape;margin:12mm}" +
@@ -1925,21 +2012,21 @@
       ".doc-head h3{margin:3px 0 0;font-size:11.5pt;font-weight:800}" +
       "table{width:100%;border-collapse:collapse;border:1px solid #000}" +
       "thead{display:table-header-group}" +
-      "th{padding:7px 6px;background:#d9e1f2;border:1px solid #000;text-align:center;font-size:9.5pt;font-weight:800}" +
-      "tr.sub-accent td{height:8px;padding:0;background:#d9e1f2;border:1px solid #000}" +
+      "th{padding:7px 6px;background:#d6dce5;border:1px solid #000;text-align:center;font-size:9.5pt;font-weight:800}" +
       "td{padding:5px 7px;border:1px solid #000;font-size:9.5pt;vertical-align:middle;word-break:break-word}" +
+      "tr.batch-top td{border-top:1.5px solid #000}" +
       "td.c{text-align:center}" +
       ".foot{margin-top:10px;display:flex;justify-content:space-between;font-size:8pt;color:#444}" +
       "</style></head><body>" +
-      '<div class="doc-head"><h1>CATATAN PENGENDALIAN BARANG HABIS PAKAI</h1><h2>INSTALASI IT TAHUN ' + selectedYear + "</h2><h3>BULAN : " + safeText(scope.isSingleMonth ? getMonthName(selectedMonth).toUpperCase() : "SEMUA BULAN") + "</h3></div>" +
+      '<div class="doc-head"><h1>CATATAN PENGENDALIAN BARANG HABIS PAKAI</h1><h2>INSTALASI IT SIMRS TAHUN ' + selectedYear + "</h2><h3>BULAN : " + safeText(scope.isSingleMonth ? getMonthName(selectedMonth).toUpperCase() : "SEMUA BULAN") + "</h3></div>" +
       "<table><thead><tr>" +
         '<th style="width:5%">NO</th>' +
         (!scope.isSingleMonth ? '<th style="width:8%">SHEET</th>' : "") +
-        '<th style="width:12%">TGL TERIMA</th><th style="width:24%">NAMA BARANG</th><th style="width:9%">JUMLAH UNIT</th>' +
-        '<th style="width:19%">RUANGAN/UNIT</th><th style="width:13%">TGL PEMASANGAN</th><th>KETERANGAN</th>' +
-      '</tr><tr class="sub-accent"><td colspan="' + (scope.isSingleMonth ? 7 : 8) + '"></td></tr></thead>' +
+        '<th style="width:14%">TGL TERIMA</th><th style="width:23%">NAMA BARANG</th><th style="width:9%">JUMLAH UNIT</th>' +
+        '<th style="width:18%">RUANGAN/UNIT</th><th style="width:14%">TGL PEMASANGAN</th><th>KETERANGAN</th>' +
+      "</tr></thead>" +
       "<tbody>" + bodyRows.join("") + "</tbody></table>" +
-      '<div class="foot"><span>Sumber: database/pengendalianbaranghabispakai.csv</span><span>Total catatan: ' + list.length + " baris · Dicetak " + safeText(new Date().toLocaleString("id-ID")) + "</span></div>" +
+      '<div class="foot"><span>Sumber: database/pengendalianbaranghabispakai.csv</span><span>Total penerimaan: ' + batches.length + " batch · Dicetak " + safeText(new Date().toLocaleString("id-ID")) + "</span></div>" +
       "</body></html>";
 
     const win = window.open("", "_blank");
@@ -1956,7 +2043,8 @@
 
   function exportWordDocument() {
     const scope = getScopedExportData();
-    if (scope.list.length === 0) { showNotice("Belum ada data pada cakupan ekspor yang dipilih."); return; }
+    const batches = buildExcelBatches(scope.list);
+    if (batches.length === 0) { showNotice("Belum ada data pada cakupan ekspor yang dipilih."); return; }
     const headers = scope.isSingleMonth
       ? ["NO", "TGL TERIMA", "NAMA BARANG", "JUMLAH UNIT", "RUANGAN/UNIT", "TGL PEMASANGAN", "KETERANGAN"]
       : ["NO", "SHEET", "TGL TERIMA", "NAMA BARANG", "JUMLAH UNIT", "RUANGAN/UNIT", "TGL PEMASANGAN", "KETERANGAN"];
@@ -1977,33 +2065,63 @@
     function wTc(text, w, opts) {
       const o = opts || {};
       const fill = o.fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + o.fill + '"/>' : "";
-      return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + fill + '<w:vAlign w:val="center"/></w:tcPr>' + wP(text, o) + "</w:tc>";
+      const vMerge = o.vMerge === "restart"
+        ? '<w:vMerge w:val="restart"/>'
+        : (o.vMerge === "continue" ? "<w:vMerge/>" : "");
+      return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + vMerge + fill + '<w:vAlign w:val="center"/></w:tcPr>' + wP(text, o) + "</w:tc>";
     }
 
     const headRow = "<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>" + headers.map(function (h, i) {
-      return wTc(h, widths[i], { fill: "D9E1F2", bold: true, align: "center", size: 18 });
+      return wTc(h, widths[i], { fill: "D6DCE5", bold: true, align: "center", size: 18 });
     }).join("") + "</w:tr>";
 
-    const bodyRows = scope.list.map(function (it, idx) {
-      const vals = scope.isSingleMonth
-        ? [String(idx + 1), formatDateDisplay(it.receivedDate), it.itemName || "", it.quantity || "", it.roomUnit || "", formatDateDisplay(it.installDate), it.notes || ""]
-        : [String(it.no || idx + 1), it.sheetName || getSheetLabel(it.month, it.year), formatDateDisplay(it.receivedDate), it.itemName || "", it.quantity || "", it.roomUnit || "", formatDateDisplay(it.installDate), it.notes || ""];
-      const centerIndices = scope.isSingleMonth ? [0, 1, 3, 5] : [0, 1, 2, 4, 6];
-      return "<w:tr><w:trPr><w:cantSplit/></w:trPr>" + vals.map(function (v, ci) {
-        return wTc(v, widths[ci], { align: centerIndices.indexOf(ci) !== -1 ? "center" : "left", size: 18 });
-      }).join("") + "</w:tr>";
-    }).join("");
+    const bodyRowsArr = [];
+    batches.forEach(function (batch) {
+      const batchRows = [];
+      batch.items.forEach(function (ig) {
+        const targetRows = Math.min(Math.max(ig.rows.length, ig.unitTotal, 1), 60);
+        for (let k = 0; k < targetRows; k++) {
+          batchRows.push({ ig: ig, rec: ig.rows[k] || null, itemStart: k === 0 });
+        }
+      });
+
+      batchRows.forEach(function (info, bIdx) {
+        const bMerge = bIdx === 0 ? "restart" : "continue";
+        const iMerge = info.itemStart ? "restart" : "continue";
+        const rec = info.rec;
+        const cells = [];
+        if (scope.isSingleMonth) {
+          cells.push(wTc(bIdx === 0 ? String(batch.batchNo) : "", widths[0], { align: "center", size: 18, vMerge: bMerge }));
+          cells.push(wTc(bIdx === 0 ? formatDateIndo(batch.receivedDate) : "", widths[1], { align: "center", size: 18, vMerge: bMerge }));
+          cells.push(wTc(info.itemStart ? (info.ig.itemName || "") : "", widths[2], { align: "left", size: 18, vMerge: iMerge }));
+          cells.push(wTc(info.itemStart ? (info.ig.quantity || "") : "", widths[3], { align: "center", size: 18, vMerge: iMerge }));
+          cells.push(wTc(rec ? (rec.roomUnit || "") : "", widths[4], { align: "left", size: 18 }));
+          cells.push(wTc(rec ? formatDateIndo(rec.installDate) : "", widths[5], { align: "center", size: 18 }));
+          cells.push(wTc(rec ? (rec.notes || "") : "", widths[6], { align: "left", size: 18 }));
+        } else {
+          cells.push(wTc(bIdx === 0 ? String(batch.batchNo) : "", widths[0], { align: "center", size: 18, vMerge: bMerge }));
+          cells.push(wTc(bIdx === 0 ? batch.sheetName : "", widths[1], { align: "center", size: 18, vMerge: bMerge }));
+          cells.push(wTc(bIdx === 0 ? formatDateIndo(batch.receivedDate) : "", widths[2], { align: "center", size: 18, vMerge: bMerge }));
+          cells.push(wTc(info.itemStart ? (info.ig.itemName || "") : "", widths[3], { align: "left", size: 18, vMerge: iMerge }));
+          cells.push(wTc(info.itemStart ? (info.ig.quantity || "") : "", widths[4], { align: "center", size: 18, vMerge: iMerge }));
+          cells.push(wTc(rec ? (rec.roomUnit || "") : "", widths[5], { align: "left", size: 18 }));
+          cells.push(wTc(rec ? formatDateIndo(rec.installDate) : "", widths[6], { align: "center", size: 18 }));
+          cells.push(wTc(rec ? (rec.notes || "") : "", widths[7], { align: "left", size: 18 }));
+        }
+        bodyRowsArr.push("<w:tr><w:trPr><w:cantSplit/></w:trPr>" + cells.join("") + "</w:tr>");
+      });
+    });
 
     const docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
       wP("CATATAN PENGENDALIAN BARANG HABIS PAKAI", { bold: true, align: "center", size: 28 }) +
-      wP("INSTALASI IT TAHUN " + selectedYear, { bold: true, align: "center", size: 24 }) +
+      wP("INSTALASI IT SIMRS TAHUN " + selectedYear, { bold: true, align: "center", size: 24 }) +
       wP("BULAN : " + (scope.isSingleMonth ? getMonthName(selectedMonth).toUpperCase() : "SEMUA BULAN"), { bold: true, align: "center", size: 22 }) +
       '<w:tbl><w:tblPr><w:tblW w:w="' + totalW + '" w:type="dxa"/><w:tblLayout w:type="fixed"/>' +
       '<w:tblBorders><w:top w:val="single" w:sz="6" w:color="000000"/><w:left w:val="single" w:sz="6" w:color="000000"/><w:bottom w:val="single" w:sz="6" w:color="000000"/><w:right w:val="single" w:sz="6" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:color="000000"/></w:tblBorders>' +
       '<w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
       "<w:tblGrid>" + widths.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join("") + "</w:tblGrid>" +
-      headRow + bodyRows + "</w:tbl>" +
+      headRow + bodyRowsArr.join("") + "</w:tbl>" +
       '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>' +
       "</w:body></w:document>";
 
