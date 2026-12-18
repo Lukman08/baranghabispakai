@@ -998,33 +998,159 @@
   });
 
   // ===== Add / Edit Form Modal =====
-  function openFormModal(itemToEdit) {
-    const isEdit = Boolean(itemToEdit);
-    monthTouchedManually = isEdit;
+  function setFieldVisible(groupId, visible) {
+    const el = document.getElementById(groupId);
+    if (el) el.classList.toggle("is-hidden-field", !visible);
+  }
+
+  function openFormModal(configOrItem) {
+    let mode = "batch";
+    let itemToEdit = null;
+    let ctx = {};
+    if (configOrItem && configOrItem.mode) {
+      mode = configOrItem.mode;
+      itemToEdit = configOrItem.item || null;
+      ctx = configOrItem;
+    } else if (configOrItem) {
+      mode = "edit";
+      itemToEdit = configOrItem;
+    }
+
+    const isEdit = mode === "edit" && Boolean(itemToEdit);
+    const parentCtx = isEdit ? findRecordParentContext(itemToEdit.id) : null;
+    const isSubRowEdit = isEdit && !String(itemToEdit.itemName || "").trim() && !String(itemToEdit.quantity || "").trim();
+    const isBatchItemEdit = isEdit && !isSubRowEdit && !String(itemToEdit.receivedDate || "").trim();
+
+    monthTouchedManually = isEdit || mode === "item" || mode === "subrow";
     document.getElementById("editId").value = isEdit ? itemToEdit.id : "";
-    document.getElementById("formTitle").textContent = isEdit ? "Edit Catatan Barang Habis Pakai" : "Tambah Catatan Barang Habis Pakai";
-    document.getElementById("submitFormButton").textContent = isEdit ? "✓ Simpan Perubahan" : "＋ Simpan Data";
+    document.getElementById("formMode").value = mode;
 
-    const defaultMonth = selectedMonth >= 1 && selectedMonth <= 12 ? selectedMonth : (new Date().getMonth() + 1);
-    document.getElementById("fieldMonth").value = String(isEdit ? itemToEdit.month : defaultMonth);
-    document.getElementById("fieldYear").value = String(isEdit ? itemToEdit.year : selectedYear);
+    const defaultMonth = ctx.month ? Number(ctx.month) : (selectedMonth >= 1 && selectedMonth <= 12 ? selectedMonth : (new Date().getMonth() + 1));
+    const defaultYear = ctx.year ? Number(ctx.year) : selectedYear;
 
+    let insertAfterId = ctx.insertAfterId || "";
+    if (!isEdit && mode === "batch" && !insertAfterId) {
+      const samePeriod = items.filter(function (it) {
+        return Number(it.year) === defaultYear && Number(it.month) === defaultMonth;
+      });
+      if (samePeriod.length > 0) insertAfterId = samePeriod[samePeriod.length - 1].id;
+    }
+    document.getElementById("insertAfterId").value = insertAfterId;
+
+    const banner = document.getElementById("formContextBanner");
     const todayIso = getTodayIso();
     const todayParts = todayIso.split("-");
-    const defaultDate = (Number(todayParts[0]) === selectedYear && Number(todayParts[1]) === defaultMonth)
+    const defaultDate = (Number(todayParts[0]) === defaultYear && Number(todayParts[1]) === defaultMonth)
       ? todayIso
-      : (selectedYear + "-" + String(defaultMonth).padStart(2, "0") + "-01");
+      : (defaultYear + "-" + String(defaultMonth).padStart(2, "0") + "-01");
 
-    document.getElementById("fieldReceivedDate").value = isEdit ? (itemToEdit.receivedDate || "") : defaultDate;
-    document.getElementById("fieldItemName").value = isEdit ? (itemToEdit.itemName || "") : "";
-    document.getElementById("fieldQuantity").value = isEdit ? (itemToEdit.quantity || "") : "1";
-    document.getElementById("fieldRoomUnit").value = isEdit ? (itemToEdit.roomUnit || "") : "";
-    document.getElementById("fieldInstallDate").value = isEdit ? (itemToEdit.installDate || "") : "";
-    document.getElementById("fieldNotes").value = isEdit ? (itemToEdit.notes || "") : "";
+    document.getElementById("fieldMonth").value = String(isEdit ? itemToEdit.month : defaultMonth);
+    document.getElementById("fieldYear").value = String(isEdit ? itemToEdit.year : defaultYear);
 
+    if (mode === "item") {
+      document.getElementById("formTitle").textContent = "Tambah Barang ke Batch #" + (ctx.batchNo || "");
+      document.getElementById("formSubtitle").textContent = "Barang baru akan digabung pada Tanggal Terima yang sama.";
+      document.getElementById("submitFormButton").textContent = "＋ Tambah ke Batch";
+      banner.hidden = false;
+      banner.innerHTML = "Menambah barang baru ke <strong>Batch #" + safeText(ctx.batchNo || "-") + "</strong> (Tgl Terima: <strong>" + safeText(formatDateIndo(ctx.receivedDate) || "-") + "</strong>).";
+
+      setFieldVisible("fieldGroupMonth", false);
+      setFieldVisible("fieldGroupYear", false);
+      setFieldVisible("fieldGroupReceivedDate", false);
+      setFieldVisible("fieldGroupItemName", true);
+      setFieldVisible("fieldGroupQuantity", true);
+      setFieldVisible("fieldGroupRoomUnit", true);
+      setFieldVisible("fieldGroupInstallDate", true);
+      setFieldVisible("fieldGroupNotes", true);
+
+      document.getElementById("fieldReceivedDate").value = "";
+      document.getElementById("fieldItemName").value = "";
+      document.getElementById("fieldQuantity").value = "1";
+      document.getElementById("fieldRoomUnit").value = "";
+      document.getElementById("fieldInstallDate").value = "";
+      document.getElementById("fieldNotes").value = "";
+    } else if (mode === "subrow") {
+      document.getElementById("formTitle").textContent = "Pasang / Distribusi Unit";
+      document.getElementById("formSubtitle").textContent = "Catat ruangan dan tanggal pemasangan unit untuk barang ini.";
+      document.getElementById("submitFormButton").textContent = "✓ Simpan Pemasangan";
+      banner.hidden = false;
+      banner.innerHTML = "Distribusi unit dari <strong>" + safeText(ctx.itemName || "-") + "</strong> (Total: <strong>" + safeText(ctx.quantity || "-") + "</strong>" + (ctx.remaining ? ", Sisa: <strong>" + safeText(ctx.remaining) + "</strong>" : "") + ").";
+
+      setFieldVisible("fieldGroupMonth", false);
+      setFieldVisible("fieldGroupYear", false);
+      setFieldVisible("fieldGroupReceivedDate", false);
+      setFieldVisible("fieldGroupItemName", false);
+      setFieldVisible("fieldGroupQuantity", false);
+      setFieldVisible("fieldGroupRoomUnit", true);
+      setFieldVisible("fieldGroupInstallDate", true);
+      setFieldVisible("fieldGroupNotes", true);
+
+      document.getElementById("fieldReceivedDate").value = "";
+      document.getElementById("fieldItemName").value = "";
+      document.getElementById("fieldQuantity").value = "";
+      document.getElementById("fieldRoomUnit").value = "";
+      document.getElementById("fieldInstallDate").value = todayIso;
+      document.getElementById("fieldNotes").value = "";
+    } else if (isEdit) {
+      document.getElementById("formTitle").textContent = isSubRowEdit ? "Edit Sub-Baris Distribusi" : "Edit Catatan Barang Habis Pakai";
+      document.getElementById("formSubtitle").textContent = "Perbarui informasi catatan yang dipilih.";
+      document.getElementById("submitFormButton").textContent = "✓ Simpan Perubahan";
+
+      if (isSubRowEdit && parentCtx && parentCtx.ig) {
+        banner.hidden = false;
+        banner.innerHTML = "Sub-baris distribusi untuk <strong>" + safeText(parentCtx.ig.itemName) + "</strong> (Batch #" + parentCtx.batch.batchNo + ").";
+      } else if (isBatchItemEdit && parentCtx && parentCtx.batch) {
+        banner.hidden = false;
+        banner.innerHTML = "Barang lanjutan dalam <strong>Batch #" + parentCtx.batch.batchNo + "</strong> (Tgl Terima: <strong>" + safeText(formatDateIndo(parentCtx.batch.receivedDate) || "-") + "</strong>). Kosongkan Tgl Terima agar tetap tergabung.";
+      } else {
+        banner.hidden = true;
+      }
+
+      setFieldVisible("fieldGroupMonth", true);
+      setFieldVisible("fieldGroupYear", true);
+      setFieldVisible("fieldGroupReceivedDate", !isSubRowEdit);
+      setFieldVisible("fieldGroupItemName", !isSubRowEdit);
+      setFieldVisible("fieldGroupQuantity", !isSubRowEdit);
+      setFieldVisible("fieldGroupRoomUnit", true);
+      setFieldVisible("fieldGroupInstallDate", true);
+      setFieldVisible("fieldGroupNotes", true);
+
+      document.getElementById("fieldReceivedDate").value = itemToEdit.receivedDate || "";
+      document.getElementById("fieldItemName").value = itemToEdit.itemName || "";
+      document.getElementById("fieldQuantity").value = itemToEdit.quantity || "";
+      document.getElementById("fieldRoomUnit").value = ctx.prefillRoom !== undefined ? ctx.prefillRoom : (itemToEdit.roomUnit || "");
+      document.getElementById("fieldInstallDate").value = ctx.prefillInstallDate !== undefined ? ctx.prefillInstallDate : (itemToEdit.installDate || "");
+      document.getElementById("fieldNotes").value = itemToEdit.notes || "";
+    } else {
+      document.getElementById("formTitle").textContent = "Tambah Penerimaan Barang (Batch Baru)";
+      document.getElementById("formSubtitle").textContent = "Kolom bertanda * wajib diisi.";
+      document.getElementById("submitFormButton").textContent = "＋ Simpan Penerimaan";
+      banner.hidden = true;
+
+      setFieldVisible("fieldGroupMonth", true);
+      setFieldVisible("fieldGroupYear", true);
+      setFieldVisible("fieldGroupReceivedDate", true);
+      setFieldVisible("fieldGroupItemName", true);
+      setFieldVisible("fieldGroupQuantity", true);
+      setFieldVisible("fieldGroupRoomUnit", true);
+      setFieldVisible("fieldGroupInstallDate", true);
+      setFieldVisible("fieldGroupNotes", true);
+
+      document.getElementById("fieldReceivedDate").value = defaultDate;
+      document.getElementById("fieldItemName").value = "";
+      document.getElementById("fieldQuantity").value = "1";
+      document.getElementById("fieldRoomUnit").value = "";
+      document.getElementById("fieldInstallDate").value = "";
+      document.getElementById("fieldNotes").value = "";
+    }
+
+    document.getElementById("reqReceivedMark").hidden = mode !== "batch";
     formModal.hidden = false;
     document.body.style.overflow = "hidden";
-    window.setTimeout(function () { document.getElementById("fieldItemName").focus(); }, 30);
+    const focusEl = mode === "subrow" || isSubRowEdit
+      ? document.getElementById("fieldRoomUnit")
+      : document.getElementById("fieldItemName");
+    window.setTimeout(function () { if (focusEl) focusEl.focus(); }, 30);
   }
 
   function closeFormModal() {
@@ -1032,7 +1158,7 @@
     document.body.style.overflow = "";
   }
 
-  document.getElementById("openFormButton").addEventListener("click", function () { openFormModal(null); });
+  document.getElementById("openFormButton").addEventListener("click", function () { openFormModal({ mode: "batch" }); });
   document.getElementById("closeFormButton").addEventListener("click", closeFormModal);
   document.getElementById("cancelFormButton").addEventListener("click", closeFormModal);
   formModal.addEventListener("click", function (e) { if (e.target === formModal) closeFormModal(); });
@@ -1060,6 +1186,8 @@
   bhpForm.addEventListener("submit", async function (event) {
     event.preventDefault();
     const id = document.getElementById("editId").value.trim();
+    const mode = document.getElementById("formMode").value.trim() || "batch";
+    const insertAfterId = document.getElementById("insertAfterId").value.trim();
     const month = Number(document.getElementById("fieldMonth").value);
     const year = Number(document.getElementById("fieldYear").value);
     const receivedDate = document.getElementById("fieldReceivedDate").value.trim();
@@ -1069,17 +1197,40 @@
     const installDate = document.getElementById("fieldInstallDate").value.trim();
     const notes = document.getElementById("fieldNotes").value.trim();
 
-    if (!receivedDate) { showNotice("Tanggal terima wajib diisi."); document.getElementById("fieldReceivedDate").focus(); return; }
-    if (!itemName) { showNotice("Nama barang wajib diisi."); document.getElementById("fieldItemName").focus(); return; }
-    if (!quantity) { showNotice("Jumlah unit wajib diisi."); document.getElementById("fieldQuantity").focus(); return; }
-    if (!roomUnit) { showNotice("Ruangan/unit wajib diisi."); document.getElementById("fieldRoomUnit").focus(); return; }
+    if (mode === "batch") {
+      if (!receivedDate) { showNotice("Tanggal terima wajib diisi untuk batch baru."); document.getElementById("fieldReceivedDate").focus(); return; }
+      if (!itemName) { showNotice("Nama barang wajib diisi."); document.getElementById("fieldItemName").focus(); return; }
+      if (!quantity) { showNotice("Jumlah unit wajib diisi."); document.getElementById("fieldQuantity").focus(); return; }
+    } else if (mode === "item") {
+      if (!itemName) { showNotice("Nama barang wajib diisi."); document.getElementById("fieldItemName").focus(); return; }
+      if (!quantity) { showNotice("Jumlah unit wajib diisi."); document.getElementById("fieldQuantity").focus(); return; }
+    } else if (mode === "subrow") {
+      if (!roomUnit && !installDate && !notes) { showNotice("Isi minimal Ruangan/Unit atau Tgl Pemasangan."); document.getElementById("fieldRoomUnit").focus(); return; }
+    } else if (mode === "edit") {
+      if (!itemName && !quantity && !roomUnit && !installDate && !notes) {
+        showNotice("Data baris tidak boleh seluruhnya kosong.");
+        return;
+      }
+    }
 
     const submitBtn = document.getElementById("submitFormButton");
     const prevLabel = submitBtn.textContent;
     submitBtn.disabled = true;
     submitBtn.textContent = "Menyimpan...";
     try {
-      const payload = { id: id, year: year, month: month, receivedDate: receivedDate, itemName: itemName, quantity: quantity, roomUnit: roomUnit, installDate: installDate, notes: notes };
+      const payload = {
+        id: id,
+        insertMode: mode,
+        insertAfterId: insertAfterId,
+        year: year,
+        month: month,
+        receivedDate: receivedDate,
+        itemName: itemName,
+        quantity: quantity,
+        roomUnit: roomUnit,
+        installDate: installDate,
+        notes: notes
+      };
       const res = await apiRequest("/api/consumables/items", {
         method: "POST",
         headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -1090,7 +1241,7 @@
       if (selectedMonth !== 0) selectedMonth = month;
       closeFormModal();
       render();
-      showNotice(id ? "Perubahan data berhasil disimpan." : "Catatan barang berhasil ditambahkan ke " + getSheetLabel(month, year) + ".");
+      showNotice(id ? "Perubahan data berhasil disimpan." : "Catatan berhasil disimpan ke " + getSheetLabel(month, year) + ".");
     } catch (err) {
       showNotice("Gagal menyimpan data: " + err.message);
     } finally {
@@ -1104,6 +1255,31 @@
     const btn = event.target.closest("[data-action]");
     if (!btn) return;
     const action = btn.dataset.action;
+
+    if (action === "add-batch-item") {
+      openFormModal({
+        mode: "item",
+        insertAfterId: btn.dataset.afterId || "",
+        batchNo: btn.dataset.batchNo || "",
+        receivedDate: btn.dataset.receivedDate || "",
+        month: Number(btn.dataset.month),
+        year: Number(btn.dataset.year)
+      });
+      return;
+    }
+    if (action === "add-subrow") {
+      openFormModal({
+        mode: "subrow",
+        insertAfterId: btn.dataset.afterId || "",
+        itemName: btn.dataset.itemName || "",
+        quantity: btn.dataset.quantity || "",
+        remaining: btn.dataset.remaining || "",
+        month: Number(btn.dataset.month),
+        year: Number(btn.dataset.year)
+      });
+      return;
+    }
+
     const id = btn.dataset.id;
     const item = items.find(function (it) { return it.id === id; });
     if (!item) return;
@@ -1115,6 +1291,15 @@
     } else if (action === "delete") {
       openDeleteModal(item);
     } else if (action === "quick-install") {
+      if (isStockRoomLabel(item.roomUnit)) {
+        openFormModal({
+          mode: "edit",
+          item: item,
+          prefillRoom: "",
+          prefillInstallDate: getTodayIso()
+        });
+        return;
+      }
       btn.disabled = true;
       try {
         const updated = Object.assign({}, item, { installDate: getTodayIso() });
@@ -1125,7 +1310,7 @@
         });
         applyServerItems(res.items, res._etag);
         render();
-        showNotice("Ditandai terpasang hari ini (" + formatDateDisplay(updated.installDate) + ").");
+        showNotice("Ditandai terpasang hari ini (" + formatDateIndo(updated.installDate) + ").");
       } catch (err) {
         showNotice("Gagal memperbarui tanggal pemasangan: " + err.message);
         btn.disabled = false;
@@ -1136,14 +1321,20 @@
   // ===== Detail Modal =====
   function openDetailModal(item) {
     activeDetailItem = item;
-    document.getElementById("detailSubtitle").textContent = "Sheet " + (item.sheetName || getSheetLabel(item.month, item.year)) + " · No " + (item.no || "-");
+    const pCtx = findRecordParentContext(item.id);
+    const dispItemName = String(item.itemName || "").trim() || (pCtx && pCtx.ig ? pCtx.ig.itemName : "-");
+    const dispQty = String(item.quantity || "").trim() || (pCtx && pCtx.ig ? pCtx.ig.quantity : "-");
+    const dispRecDate = String(item.receivedDate || "").trim() || (pCtx && pCtx.batch ? pCtx.batch.receivedDate : "");
+    const dispBatchNo = pCtx && pCtx.batch ? ("Batch #" + pCtx.batch.batchNo) : ("No " + (item.no || "-"));
+
+    document.getElementById("detailSubtitle").textContent = "Sheet " + (item.sheetName || getSheetLabel(item.month, item.year)) + " · " + dispBatchNo;
     document.getElementById("detailBody").innerHTML =
-      '<div class="detail-box full"><span>Nama Barang</span><strong>' + safeText(item.itemName || "-") + "</strong></div>" +
+      '<div class="detail-box full"><span>Nama Barang</span><strong>' + safeText(dispItemName) + "</strong></div>" +
       '<div class="detail-box"><span>Sheet / Periode</span><strong>' + safeText((item.sheetName || getSheetLabel(item.month, item.year)) + " (" + getMonthName(item.month) + " " + item.year + ")") + "</strong></div>" +
-      '<div class="detail-box"><span>Jumlah Unit</span><strong>' + safeText(item.quantity || "-") + "</strong></div>" +
-      '<div class="detail-box"><span>Tgl Terima</span><strong>' + safeText(formatDateDisplay(item.receivedDate) || "-") + "</strong></div>" +
-      '<div class="detail-box"><span>Tgl Pemasangan</span><strong>' + safeText(formatDateDisplay(item.installDate) || "Belum dipasang") + "</strong></div>" +
-      '<div class="detail-box full"><span>Ruangan / Unit</span><strong>' + safeText(item.roomUnit || "-") + "</strong></div>" +
+      '<div class="detail-box"><span>Jumlah Unit</span><strong>' + safeText(dispQty) + "</strong></div>" +
+      '<div class="detail-box"><span>Tgl Terima</span><strong>' + safeText(formatDateIndo(dispRecDate) || "-") + "</strong></div>" +
+      '<div class="detail-box"><span>Tgl Pemasangan</span><strong>' + safeText(formatDateIndo(item.installDate) || "Belum dipasang") + "</strong></div>" +
+      '<div class="detail-box full"><span>Ruangan / Unit</span><strong>' + safeText(item.roomUnit || "Stok IT") + "</strong></div>" +
       '<div class="detail-box full"><span>Keterangan</span><strong>' + safeText(item.notes || "-") + "</strong></div>";
     detailModal.hidden = false;
     document.body.style.overflow = "hidden";
