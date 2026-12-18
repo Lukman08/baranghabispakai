@@ -617,41 +617,110 @@
     else roomFilter.value = "";
   }
 
-  function getFilteredAndSortedItems(periodItems) {
+  function getFilteredItemGroups(periodItems) {
+    const batches = buildExcelBatches(periodItems);
     const q = searchInput.value.trim().toLocaleLowerCase("id");
     const roomVal = roomFilter.value;
     const statusVal = statusFilter.value;
+    const keptGroups = [];
 
-    const filtered = periodItems.filter(function (it) {
-      if (roomVal && String(it.roomUnit || "").trim() !== roomVal) return false;
-      const isInstalled = Boolean(String(it.installDate || "").trim());
-      if (statusVal === "installed" && !isInstalled) return false;
-      if (statusVal === "pending" && isInstalled) return false;
-      if (q) {
-        const hay = [
-          it.sheetName, it.monthName, it.receivedDate, formatDateDisplay(it.receivedDate),
-          it.itemName, it.quantity, it.roomUnit, it.installDate, formatDateDisplay(it.installDate), it.notes
+    batches.forEach(function (batch) {
+      batch.items.forEach(function (ig) {
+        const parentHay = [
+          batch.sheetName,
+          getMonthName(batch.month),
+          batch.receivedDate,
+          formatDateIndo(batch.receivedDate),
+          ig.itemName,
+          ig.quantity
         ].join(" ").toLocaleLowerCase("id");
-        if (hay.indexOf(q) === -1) return false;
-      }
-      return true;
+        const matchesParentQuery = Boolean(q) && parentHay.indexOf(q) !== -1;
+
+        const displayEntries = [];
+        ig.rows.forEach(function (rec) {
+          const rRoom = String(rec.roomUnit || "").trim();
+          const hasInstall = Boolean(String(rec.installDate || "").trim());
+
+          if (roomVal && rRoom !== roomVal) return;
+          if (statusVal === "installed" && !hasInstall) return;
+          if (statusVal === "pending" && hasInstall) return;
+          if (q && !matchesParentQuery) {
+            const rowHay = [
+              rRoom, rec.installDate, formatDateIndo(rec.installDate), rec.notes
+            ].join(" ").toLocaleLowerCase("id");
+            if (rowHay.indexOf(q) === -1) return;
+          }
+          displayEntries.push({ isVirtualSlot: false, rec: rec, itemGroup: ig });
+        });
+
+        const canShowVirtual = ig.unrecordedRemaining > 0 &&
+          statusVal !== "installed" &&
+          (!roomVal || roomVal.toUpperCase() === "IT") &&
+          (!q || matchesParentQuery || "stok it belum dipasang sisa".indexOf(q) !== -1);
+
+        if (canShowVirtual) {
+          displayEntries.push({ isVirtualSlot: true, remainingCount: ig.unrecordedRemaining, itemGroup: ig });
+        }
+
+        if (displayEntries.length > 0) {
+          keptGroups.push({
+            batch: batch,
+            ig: ig,
+            displayEntries: displayEntries
+          });
+        }
+      });
     });
 
-    const dir = sortDir === "asc" ? 1 : -1;
-    filtered.sort(function (a, b) {
-      if (sortKey === "no") {
-        const md = (Number(a.month) || 0) - (Number(b.month) || 0);
-        if (md !== 0) return md * dir;
-        return ((Number(a.no) || 0) - (Number(b.no) || 0)) * dir;
+    if (sortKey !== "no" || sortDir !== "asc") {
+      const dir = sortDir === "asc" ? 1 : -1;
+      keptGroups.sort(function (a, b) {
+        if (sortKey === "no") {
+          return (a.batch.batchNo - b.batch.batchNo) * dir;
+        }
+        let va = "";
+        let vb = "";
+        if (sortKey === "receivedDate") {
+          va = a.batch.receivedDate || "";
+          vb = b.batch.receivedDate || "";
+        } else if (sortKey === "itemName") {
+          va = a.ig.itemName || "";
+          vb = b.ig.itemName || "";
+        } else if (sortKey === "roomUnit") {
+          va = a.ig.rows[0] ? (a.ig.rows[0].roomUnit || "") : "";
+          vb = b.ig.rows[0] ? (b.ig.rows[0].roomUnit || "") : "";
+        } else if (sortKey === "installDate") {
+          va = a.ig.rows[0] ? (a.ig.rows[0].installDate || "") : "";
+          vb = b.ig.rows[0] ? (b.ig.rows[0].installDate || "") : "";
+        }
+        return va.localeCompare(vb, "id", { numeric: true }) * dir;
+      });
+    }
+
+    return keptGroups;
+  }
+
+  function findRecordParentContext(id) {
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].id === id) {
+        const target = items[i];
+        const sameMonth = items.filter(function (it) {
+          return Number(it.year) === Number(target.year) && Number(it.month) === Number(target.month);
+        });
+        const batches = buildExcelBatches(sameMonth);
+        for (let b = 0; b < batches.length; b++) {
+          const batch = batches[b];
+          for (let g = 0; g < batch.items.length; g++) {
+            const ig = batch.items[g];
+            if (ig.rows.some(function (r) { return r.id === id; })) {
+              return { batch: batch, ig: ig, record: target };
+            }
+          }
+        }
+        return { batch: null, ig: null, record: target };
       }
-      if (sortKey === "quantity") {
-        return (parseQtyNumber(a.quantity) - parseQtyNumber(b.quantity)) * dir;
-      }
-      const va = String(a[sortKey] || "");
-      const vb = String(b[sortKey] || "");
-      return va.localeCompare(vb, "id", { numeric: true }) * dir;
-    });
-    return filtered;
+    }
+    return null;
   }
 
   function renderActiveFilterChips() {
@@ -1349,14 +1418,18 @@
   document.getElementById("detailCopyBtn").addEventListener("click", async function () {
     if (!activeDetailItem) return;
     const it = activeDetailItem;
+    const pCtx = findRecordParentContext(it.id);
+    const dispItemName = String(it.itemName || "").trim() || (pCtx && pCtx.ig ? pCtx.ig.itemName : "-");
+    const dispQty = String(it.quantity || "").trim() || (pCtx && pCtx.ig ? pCtx.ig.quantity : "-");
+    const dispRecDate = String(it.receivedDate || "").trim() || (pCtx && pCtx.batch ? pCtx.batch.receivedDate : "");
     const summary = [
       "CATATAN PENGENDALIAN BARANG HABIS PAKAI",
       "Periode: " + getMonthName(it.month) + " " + it.year + " (" + (it.sheetName || getSheetLabel(it.month, it.year)) + ")",
-      "Tgl Terima: " + (formatDateDisplay(it.receivedDate) || "-"),
-      "Nama Barang: " + (it.itemName || "-"),
-      "Jumlah Unit: " + (it.quantity || "-"),
-      "Ruangan/Unit: " + (it.roomUnit || "-"),
-      "Tgl Pemasangan: " + (formatDateDisplay(it.installDate) || "Belum dipasang"),
+      "Tgl Terima: " + (formatDateIndo(dispRecDate) || "-"),
+      "Nama Barang: " + dispItemName,
+      "Jumlah Unit: " + dispQty,
+      "Ruangan/Unit: " + (it.roomUnit || "Stok IT"),
+      "Tgl Pemasangan: " + (formatDateIndo(it.installDate) || "Belum dipasang"),
       "Keterangan: " + (it.notes || "-")
     ].join("\n");
     if (await copyTextToClipboard(summary)) showNotice("Ringkasan barang disalin ke clipboard.");
@@ -1375,11 +1448,14 @@
   // ===== Delete Modal =====
   function openDeleteModal(item) {
     pendingDeleteItem = item;
+    const pCtx = findRecordParentContext(item.id);
+    const dispItemName = String(item.itemName || "").trim() || (pCtx && pCtx.ig ? (pCtx.ig.itemName + " (Sub-baris)") : "-");
+    const dispQty = String(item.quantity || "").trim() || (pCtx && pCtx.ig ? pCtx.ig.quantity : "-");
     document.getElementById("deleteConfirmError").hidden = true;
     document.getElementById("deleteConfirmDetails").innerHTML =
-      "<strong>" + safeText(item.itemName || "-") + "</strong><br>" +
-      "Periode: " + safeText(getMonthName(item.month) + " " + item.year) + " · Jumlah: " + safeText(item.quantity || "-") + "<br>" +
-      "Ruangan/Unit: " + safeText(item.roomUnit || "-");
+      "<strong>" + safeText(dispItemName) + "</strong><br>" +
+      "Periode: " + safeText(getMonthName(item.month) + " " + item.year) + " · Jumlah: " + safeText(dispQty) + "<br>" +
+      "Ruangan/Unit: " + safeText(item.roomUnit || "Stok IT");
     deleteConfirmModal.hidden = false;
     document.body.style.overflow = "hidden";
     document.getElementById("confirmDeleteButton").focus();

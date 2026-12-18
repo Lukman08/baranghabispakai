@@ -50,8 +50,7 @@
         <form id="accessForm" autocomplete="off" novalidate>
           <div class="access-field">
             <label for="accessCode">Kode akses</label>
-            <input id="accessCode" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Masukkan kode akses" aria-describedby="accessError" autofocus>
-            <button class="access-toggle" id="accessToggle" type="button" aria-pressed="false">Tampilkan</button>
+            <input id="accessCode" type="password" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="Masukkan kode akses" aria-describedby="accessError" autofocus>
           </div>
           <p class="access-error" id="accessError" role="alert" hidden></p>
           <button class="access-submit" id="accessSubmit" type="submit">Masuk</button>

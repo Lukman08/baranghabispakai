@@ -48,6 +48,35 @@ function Invoke-AuthStatus {
     Send-JsonResponse -Stream $Context.Stream -StatusCode 200 -StatusText "OK" -Value $val -HeadOnly:$Context.IsHead -CspNonce $Context.CspNonce
 }
 
+function Invoke-AuthChallenge {
+    param($Context)
+
+    $clientIp = $Context.ClientIp
+    $lockRem = Get-AuthIpLockRemainingSec -ClientIp $clientIp
+    if ($lockRem -gt 0) {
+        Send-JsonResponse -Stream $Context.Stream -StatusCode 429 -StatusText "Too Many Requests" -Value @{
+            error = "Terlalu banyak percobaan salah. Coba lagi dalam $lockRem detik."
+            retryAfter = $lockRem
+        } -CspNonce $Context.CspNonce
+        return
+    }
+
+    $params = Get-AccessCodeChallengeParams
+    if ($null -eq $params) {
+        Send-JsonResponse -Stream $Context.Stream -StatusCode 503 -StatusText "Service Unavailable" -Value @{
+            error = "Kode akses belum dikonfigurasi. Jalankan artisan.ps1 auth:set-code."
+        } -CspNonce $Context.CspNonce
+        return
+    }
+
+    $uaHash = Get-RequestUaHash -Request $Context.Request
+    $csrfHeader = (Get-RequestHeader -Request $Context.Request -Name "x-csrf-token").Trim()
+    $challenge = New-AuthChallenge -ClientIp $clientIp -UaHash $uaHash -CsrfToken $csrfHeader `
+        -Mode $params.Mode -Salt $params.Salt -Iterations ([int]$params.Iterations)
+
+    Send-JsonResponse -Stream $Context.Stream -StatusCode 200 -StatusText "OK" -Value $challenge -CspNonce $Context.CspNonce
+}
+
 function Invoke-AuthLogin {
     param($Context)
 
@@ -65,19 +94,46 @@ function Invoke-AuthLogin {
     try {
         $payloadText = [System.Text.Encoding]::UTF8.GetString($Context.Request.Body)
         $payload = ConvertFrom-FastJson -JsonText $payloadText
-        $code = ([string](Get-ObjProp $payload "code")).Trim()
+        $challengeId = ([string](Get-ObjProp $payload "challengeId")).Trim()
+        $proof = ([string](Get-ObjProp $payload "proof")).Trim().ToLowerInvariant()
+        $plainCode = [string](Get-ObjProp $payload "code")
 
-        if ([string]::IsNullOrWhiteSpace($code) -or $code.Length -gt 128) {
+        if (-not [string]::IsNullOrEmpty($plainCode) -or [string]::IsNullOrWhiteSpace($challengeId) -or [string]::IsNullOrWhiteSpace($proof)) {
             Send-JsonResponse -Stream $Context.Stream -StatusCode 400 -StatusText "Bad Request" -Value @{
-                error = "Kode akses wajib diisi."
+                error = "Protokol autentikasi tidak valid. Muat ulang halaman login."
             } -CspNonce $Context.CspNonce
             return
         }
 
-        if (Test-AccessCode -SubmittedCode $code -ClientIp $clientIp) {
+        if ($challengeId -notmatch '^[0-9a-fA-F]{32}$' -or $proof -notmatch '^[0-9a-f]{64}$') {
+            Send-JsonResponse -Stream $Context.Stream -StatusCode 400 -StatusText "Bad Request" -Value @{
+                error = "Format bukti autentikasi tidak valid."
+            } -CspNonce $Context.CspNonce
+            return
+        }
+
+        $uaHash = Get-RequestUaHash -Request $Context.Request
+        $csrfHeader = (Get-RequestHeader -Request $Context.Request -Name "x-csrf-token").Trim()
+        $ch = Resolve-AndConsumeAuthChallenge -ChallengeId $challengeId -ClientIp $clientIp -UaHash $uaHash -CsrfToken $csrfHeader
+        if ($null -eq $ch) {
+            Send-JsonResponse -Stream $Context.Stream -StatusCode 401 -StatusText "Unauthorized" -Value @{
+                error = "Tantangan autentikasi kedaluwarsa atau sudah digunakan. Silakan coba lagi."
+            } -CspNonce $Context.CspNonce
+            return
+        }
+
+        $params = Get-AccessCodeChallengeParams
+        if ($null -eq $params) {
+            Send-JsonResponse -Stream $Context.Stream -StatusCode 503 -StatusText "Service Unavailable" -Value @{
+                error = "Kode akses belum dikonfigurasi. Jalankan artisan.ps1 auth:set-code."
+            } -CspNonce $Context.CspNonce
+            return
+        }
+
+        $expectedProof = Get-HmacSha256HexFromKeyBytes -KeyBytes $params.KeyBytes -Message ("$($ch.Nonce):$csrfHeader")
+        if (Test-ConstantTimeEquals -A $proof -B $expectedProof.ToLowerInvariant()) {
             Clear-AuthIpFailure -ClientIp $clientIp
             Remove-AuthSession -Request $Context.Request
-            $uaHash = Get-RequestUaHash -Request $Context.Request
             $newSess = New-AuthSession -ClientIp $clientIp -UaHash $uaHash
 
             $sessCookieName = $SyncState.Config.Security.SessionCookieName
@@ -86,6 +142,7 @@ function Invoke-AuthLogin {
 
             Write-AuditLog -Event "AUTH_LOGIN_SUCCESS" -Ip $clientIp -Path "/api/auth/login" -Method "POST" -Status 200 -Detail @{
                 sessionIdPrefix = $newSess.SessionId.Substring(0, 8)
+                challengeMode = $params.Mode
             }
 
             Send-JsonResponse -Stream $Context.Stream -StatusCode 200 -StatusText "OK" -Value @{

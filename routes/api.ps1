@@ -24,6 +24,13 @@ function Get-ApiRoutes {
         @{
             Method = "POST"
             MatchType = "Exact"
+            Path = "/api/auth/challenge"
+            Handler = "Invoke-AuthChallenge"
+            Middleware = @("throttle:auth", "csrf:preauth")
+        },
+        @{
+            Method = "POST"
+            MatchType = "Exact"
             Path = "/api/auth/login"
             Handler = "Invoke-AuthLogin"
             Middleware = @("throttle:auth", "csrf:preauth")

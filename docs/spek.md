@@ -165,17 +165,19 @@ Aplikasi menerapkan **7 lapis keamanan** yang saling melengkapi:
 2. Setiap koneksi masuk diverifikasi ulang `[System.Net.IPAddress]::IsLoopback($RemoteAddress)`.
 3. Header `Host` wajib cocok dengan allowlist (`localhost`, `127.0.0.1`, `[::1]`) untuk mencegah serangan **DNS Rebinding**. Permintaan dengan `Host` asing diblokir dengan `403 Forbidden` dan dicatat sebagai `HOST_REJECTED`.
 
-### Lapis 2 — Autentikasi Kriptografis & Brute-Force Protection
-- **Algoritma Password/Kode Akses**: `PBKDF2-HMAC-SHA256` (`100.000` iterasi, salt acak 16-byte CSPRNG, output 32-byte) disimpan di `storage/framework/credentials.json` dengan format:
+### Lapis 2 — Autentikasi Kriptografis Zero-Exposure & Brute-Force Protection
+- **Algoritma Password/Kode Akses**: `PBKDF2-HMAC-SHA256` (`100.000` iterasi, salt acak 16-byte CSPRNG, output 32-byte) disimpan lokal di `storage/framework/credentials.json` (dikecualikan dari Git):
   `pbkdf2_sha256$100000$<base64_salt>$<base64_hash>`
-- **Transisi Aman dari Versi Lama**: Jika `credentials.json` belum ada, `CryptoService` memverifikasi kode terhadap `AUTH_LEGACY_SHA256` secara *constant-time*; saat login berhasil pertama kali, sistem otomatis meng-upgrade hash ke `PBKDF2-HMAC-SHA256` tersalt di `credentials.json` dan mencatat event `CREDENTIAL_UPGRADED`.
-- **Constant-Time Comparison**: Seluruh perbandingan hash dan token menggunakan `Test-ConstantTimeEquals` (XOR byte-per-byte) untuk mencegah *timing attack*.
-- **Penalti & Lockout Progresif**:
-  - Delay buatan `350 ms` pada setiap kegagalan login.
-  - Percobaan salah ke-5 -> dikunci **60 detik** (`429 Too Many Requests`).
-  - Percobaan salah ke-8 -> dikunci **180 detik**.
-  - Percobaan salah >=10 -> dikunci **600 detik**.
-  - Jendela reset kegagalan: 30 menit.
+- **Zero-Exposure Challenge-Response (`POST /api/auth/challenge` -> `POST /api/auth/login`)**:
+  - Browser tidak pernah mengirim kode akses plaintext di payload jaringan (Network tab hanya memuat `{ challengeId, proof }` berupa HMAC-SHA256 64-hex).
+  - Server menerbitkan tantangan satu kali pakai (`challengeId` 32-hex + nonce CSPRNG 64-hex, TTL 60 detik, terikat IP, User-Agent hash, dan pre-auth CSRF token).
+  - Client menurunkan kunci via Web Crypto API (`crypto.subtle`) sesuai salt/iterasi server dan menandatangani `"<nonce>:<csrfToken>"`, lalu server memverifikasi HMAC secara *constant-time* dan langsung menghanguskan `challengeId` (*anti-replay*). Permintaan login dengan field plaintext `code` ditolak (`400 Bad Request`).
+- **Proteksi Anti-Inspect Element & DOM Scrubbing (`login.js`)**:
+  - Tidak ada tombol tampilkan sandi; input `#accessCode` dikunci pada `type="password"` dengan `autocomplete="new-password"`.
+  - Karakter kode akses disimpan hanya di closure privat memori JS (`secretChars`), sementara DOM `input.value` hanya berisi masker bullet (`\u2022`) sehingga Inspect Element maupun `accessCode.value` di Console tidak menyingkap karakter asli.
+  - `MutationObserver` memantau perubahan atribut `type` dan `value` secara real-time: upaya mengubah `type="text"` lewat Inspect Element otomatis memaksa kembali `type="password"` dan menghapus buffer input. Event `copy`, `cut`, `dragstart`, `contextmenu`, serta `pageshow`/`beforeunload`/`visibilitychange` juga dibersihkan/diblokir.
+- **Tanpa Hash Hardcoded di Repository**: `.env.example` mengosongkan `AUTH_LEGACY_SHA256=` sehingga tidak ada kredensial atau hash bawaan yang ikut terunggah ke GitHub. Instalasi baru menetapkan kode akses secara lokal lewat `.\artisan.ps1 auth:set-code`.
+- **Constant-Time Comparison & Lockout Progresif**: Seluruh perbandingan bukti dan token memakai `Test-ConstantTimeEquals` (XOR byte-per-byte). Setiap kegagalan diberi delay `350 ms`; percobaan salah ke-5 -> kunci `60 dtk`, ke-8 -> `180 dtk`, >=10 -> `600 dtk` (reset window 30 menit).
 
 ### Lapis 3 — Manajemen Sesi Ketat (`SessionService`)
 - **Signed Session Cookie**: Cookie `bhp_sess` berformat `<64-hex sessionId>.<64-hex HMAC-SHA256(APP_KEY, sessionId)>` dengan atribut `HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`.
@@ -208,7 +210,7 @@ Setiap HTTP response menyertakan header berikut:
 ### Lapis 6 — Rate Limiting, Sanitasi Input & Proteksi Berkas
 - **Sliding-Window Rate Limiter** (`RateLimiter.ps1`):
   - Bucket `api`: maks `120` request/menit.
-  - Bucket `auth`: maks `10` request/menit.
+  - Bucket `auth`: maks `20` request/menit (mengakomodasi 2 langkah challenge + proof per upaya login).
   - Bucket `import`: maks `10` request/menit.
 - **Anti-XXE & Anti-Zip-Bomb** pada import `.xlsx` (`ExcelImportService.ps1`):
   - `XmlReaderSettings.DtdProcessing = Prohibit` dan `XmlResolver = $null` mencegah *XML External Entity (XXE)* injection.
@@ -250,7 +252,8 @@ Setiap HTTP response menyertakan header berikut:
 | 10 | `Keterangan` | String (maks 500 karakter) | Catatan tambahan opsional |
 | 11 | `ID` | String (UUID v4 / `[a-zA-Z0-9\-_]{4,64}`) | Pengenal unik catatan |
 
-> **Kompatibilitas Data Lama**: Parser CSV tetap mempertahankan baris lanjutan dari data historis (misalnya distribusi batch yang hanya mengisi `Ruangan/Unit` dan `Tgl Pemasangan` dengan `Nama Barang` kosong pada baris kedua dst.) tanpa menghilangkan data selama pembacaan atau pembaruan record lain.
+> **Multi-Mode Excel Batch / Item / Sub-Row (`ConvertTo-ConsumableRecord` & `insertAfterId`)**: Backend mendukung mode `batch` (`roomUnit` opsional), mode `item` (barang tambahan dalam batch yang sama dengan `Tgl Terima` kosong & `roomUnit` opsional), mode `subrow` (baris distribusi tambahan dengan `Nama Barang` & `Jumlah Unit` kosong serta wajib mengisi minimal `Ruangan/Unit`, `Tgl Pemasangan`, atau `Keterangan`), dan mode `edit`. Penyisipan baru menerima parameter `insertAfterId` agar baris baru ditempatkan persis di bawah batch/item induknya pada CSV.
+> **Penanganan Khusus `Jan26`**: Parser UI & export (`buildExcelBatches`) otomatis menggabungkan baris lanjutan `Jan26` yang meletakkan label literal `STOK SISA THN 2025` pada baris ke-2 sebagai `TGL TERIMA` milik Batch 1 (`ADAPTOR UNIVERSAL`, 2 unit: `RT` dan `IT`).
 
 ### 5.3 Deduplikasi Saat Import (`.xlsx` / `.csv`)
 - Jika baris impor membawa kolom `ID` eksplisit yang sudah ada -> dilewati (*skipped*).
@@ -277,7 +280,8 @@ Setiap HTTP response menyertakan header berikut:
 | `GET` | `/api/health` | `throttle:api` | Status kesehatan server (`app: "baranghabispakai"`, `apiVersion: 5`, `localOnly: true`) |
 | `GET` | `/api/server-info` | `throttle:api` | Informasi port, URL lokal, dan timeout auto-sleep |
 | `GET` | `/api/auth/status` | `throttle:api` | Status sesi aktif & CSRF token bila terautentikasi |
-| `POST` | `/api/auth/login` | `throttle:auth`, `csrf:preauth` | Verifikasi kode akses PBKDF2, terbitkan `bhp_sess` |
+| `POST` | `/api/auth/challenge` | `throttle:auth`, `csrf:preauth` | Terbitkan tantangan nonce satu-kali pakai (60s TTL) + parameter PBKDF2 |
+| `POST` | `/api/auth/login` | `throttle:auth`, `csrf:preauth` | Verifikasi bukti HMAC Challenge-Response (`{ challengeId, proof }`), terbitkan `bhp_sess` |
 | `POST` | `/api/auth/logout` | `throttle:api`, `auth:json`, `csrf:session` | Hapus sesi & kosongkan cookie |
 | `GET` | `/api/consumables/items` | `throttle:api`, `auth:json` | Daftar seluruh item CSV (ETag + `304 Not Modified` + Gzip) |
 | `POST` | `/api/consumables/items` | `throttle:api`, `auth:json`, `csrf:session` | Tambah atau perbarui catatan barang habis pakai |
@@ -293,16 +297,16 @@ Setiap HTTP response menyertakan header berikut:
 
 - **Tema macOS Liquid Glass (Light & Dark)**: Preferensi tersimpan di `localStorage` (`bhpTheme`).
 - **Auto-Sleep 10 Menit (Mode Sleep PC Server)**: Pengawas aktivitas (*idle watcher*) otomatis mengakhiri sesi dan mengalihkan ke tampilan **Mode Sleep** (`/?sleep=1`) dengan jam besar, ikon bulan bercahaya, dan tombol **Bangunkan & Masuk** setelah 10 menit tanpa interaksi (atau klik tombol **`💤 Sleep 10m`** di topbar kapan saja menuju `/?sleep=manual`).
-- **Navigasi Sheet Excel Bulanan (`Jan26`..`Des26` + `Semua Bulan`)** dan pemilih **Tahun Catatan**.
-- **KPI & Progress Bar Interaktif**: Total Baris Catatan, Total Jumlah Unit, Sudah Dipasang, dan Belum Dipasang (kartu dapat diklik untuk memfilter tabel).
-- **Pencarian Cepat & Filter**: Pencarian real-time (`Ctrl + K` atau `/`), filter Ruangan/Unit, filter Status Pemasangan, filter chips aktif + reset cepat, sorting kolom, dan pagination (`10 / 25 / 50 / 100 / Semua`).
-- **Aksi Baris Cepat**: Detail modal + salin ringkasan teks, tombol **Quick Install (`✓`)** untuk menandai terpasang hari ini, Edit, dan Hapus dengan modal konfirmasi.
+- **Tampilan Tabel 1:1 Excel (`CATATAN PENGENDALIAN BARANG HABIS PAKAI` / `INSTALASI IT SIMRS TAHUN <YYYY>`)**: Header `#D6DCE5`, garis kisi spreadsheet, sel tergabung (`rowspan`) per Batch (`NO`, `TGL TERIMA`) dan per Item (`NAMA BARANG`, `JUMLAH UNIT`), serta format tanggal Indonesia `DD MMMM YYYY` (dengan pelestarian label literal seperti `STOK SISA THN 2025` dan `9//14`).
+- **Pelacakan Stok & Aksi Kontekstual**: Badge stok per item (`Terpasang X/Y · Sisa Z` atau `✓ Lengkap Y/Y`), highlight peach pada slot stok/IT yang belum dipasang, slot virtual untuk sisa unit yang belum didistribusikan, tombol **`＋ Barang`** langsung pada kolom Batch, tombol **`＋ Pasang`** pada item/slot, serta **`✓` Quick Install**.
+- **KPI & Rekap Tahunan Akurat Berbasis Batch**: Menghitung *Total Jenis Barang*, *Total Jumlah Unit*, *Unit Sudah Dipasang*, dan *Sisa / Belum Dipasang* secara presisi, beserta navigasi sheet bulanan (`Jan26`..`Des26` + `Semua Bulan`).
+- **Smart Search, Filter & Pagination**: Pencarian mewarisi konteks induk (`TGL TERIMA`, `NAMA BARANG`, `JUMLAH UNIT`), filter Ruangan/Unit & Status, dan pagination memotong bersih pada batas `ItemGroup` (tidak pernah memecah `rowspan`).
 - **Import Multi-Sheet `.xlsx` & `.csv`**: Dengan popup progres ala macOS, deteksi nama sheet (`Jan26`, `Agust`, `Sept26`, dst.), dan konversi tanggal serial Excel (`1900`/`1904`).
-- **Export Multi-Format (Client-Side & Server-Side)**:
-  - **Excel Multi-Sheet (`.xlsx`)**: 12 sheet bulanan lengkap dengan styling header biru `#D9E1F2` dan minimal 21 baris template per bulan.
+- **Export Multi-Format 1:1 Excel**:
+  - **Excel Multi-Sheet (`.xlsx`)**: Sheet **`MASTER`** (rekap Jan–Des) + **12 sheet bulanan (`Jan26`–`Des26`)** dengan header `#D6DCE5`, judul `INSTALASI IT SIMRS TAHUN <YYYY>`, format `DD MMMM YYYY`, baris distribusi diperluas hingga `JUMLAH UNIT`, dan `<mergeCells>` asli pada `A/B` dan `C/D`.
   - **CSV (`.csv`)**: UTF-8 BOM + CSV Formula Injection Protection.
-  - **PDF / Cetak**: Tata letak A4 Landscape siap cetak.
-  - **Word (`.docx`)**: Dokumen Word XML terformat tabel landscape.
+  - **PDF / Cetak**: Tata letak A4 Landscape dengan header `#D6DCE5` dan `rowspan` Batch/Item asli.
+  - **Word (`.docx`)**: Dokumen Word XML landscape dengan `w:vMerge` vertikal dan header `#D6DCE5`.
 - **Tombol Backup & Logout di Topbar**: `💾 Backup` untuk snapshot instan dan `🔒 Logout` untuk mengunci sesi.
 
 ---
@@ -323,9 +327,9 @@ Setiap HTTP response menyertakan header berikut:
 | `SESSION_ABSOLUTE_HOURS` | `8` | Masa berlaku maksimum sesi (jam) |
 | `SESSION_MAX_CONCURRENT` | `20` | Batas sesi aktif bersamaan |
 | `AUTH_PBKDF2_ITERATIONS` | `100000` | Jumlah iterasi PBKDF2-HMAC-SHA256 |
-| `AUTH_LEGACY_SHA256` | *(SHA-256 fallback)* | Hash fallback untuk transisi otomatis saat login pertama |
+| `AUTH_LEGACY_SHA256` | *(kosong di `.env.example`)* | Opsional hash SHA-256 transisi lokal (kosong pada repository publik) |
 | `RATE_LIMIT_API_PER_MIN` | `120` | Batas request/menit endpoint umum |
-| `RATE_LIMIT_AUTH_PER_MIN` | `10` | Batas percobaan login/menit |
+| `RATE_LIMIT_AUTH_PER_MIN` | `20` | Batas request autentikasi/menit (challenge + login) |
 | `RATE_LIMIT_IMPORT_PER_MIN` | `10` | Batas unggah impor/menit |
 | `MAX_BODY_BYTES` | `10485760` | Ukuran body maksimum (10 MB) |
 | `BACKUP_MAX_FILES` | `30` | Jumlah maksimum file backup yang dipertahankan |
@@ -380,7 +384,7 @@ icacls "storage" /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)(M)" "Adminis
 
 - **Catatan Produksi**:
   - Jangan menyalin file `.env` dan isi folder `storage/` ke repository publik (sudah dikecualikan di `.gitignore`).
-  - Segera ganti kode akses bawaan menggunakan `.\artisan.ps1 auth:set-code` setelah instalasi pertama.
+  - Pada instalasi baru hasil clone, wajib tetapkan kode akses lokal pertama kali menggunakan `.\artisan.ps1 auth:set-code` sebelum menyalakan server (tidak ada hash bawaan di repository).
   - Lakukan pemeriksaan berkala `.\artisan.ps1 audit:verify` dan `.\artisan.ps1 db:verify`.
 - **Roadmap Pengembangan**:
   - Dukungan multi-operator dengan RBAC (*Admin IT* vs *Operator Pencatat*).

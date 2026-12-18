@@ -124,6 +124,7 @@ $global:SyncState = [hashtable]::Synchronized(@{
     AuditLock = New-Object object
     RateLock = New-Object object
     AuthSessions = [hashtable]::Synchronized(@{})
+    AuthChallenges = [hashtable]::Synchronized(@{})
     AuthFailures = [hashtable]::Synchronized(@{})
     RateWindows = [hashtable]::Synchronized(@{})
     ViewCache = [hashtable]::Synchronized(@{})

@@ -246,3 +246,102 @@ function Clear-AuthIpFailure {
         [System.Threading.Monitor]::Exit($SyncState.AuthLock)
     }
 }
+
+function New-AuthChallenge {
+    param(
+        [string]$ClientIp,
+        [string]$UaHash,
+        [string]$CsrfToken,
+        [string]$Mode,
+        [string]$Salt,
+        [int]$Iterations
+    )
+
+    $challengeId = Get-RandomHexBytes -ByteCount 16
+    $nonce = Get-RandomHexBytes -ByteCount 32
+    $nowTicks = [DateTime]::UtcNow.Ticks
+    $ttlTicks = [TimeSpan]::FromSeconds(60).Ticks
+
+    [System.Threading.Monitor]::Enter($SyncState.AuthLock)
+    try {
+        $expiredKeys = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $SyncState.AuthChallenges.Keys) {
+            $entry = $SyncState.AuthChallenges[$k]
+            if ($null -eq $entry -or ($nowTicks - [int64]$entry["CreatedTicks"]) -gt $ttlTicks) {
+                [void]$expiredKeys.Add([string]$k)
+            }
+        }
+        foreach ($ek in $expiredKeys) {
+            $SyncState.AuthChallenges.Remove($ek)
+        }
+
+        while ($SyncState.AuthChallenges.Count -ge 64) {
+            $oldestKey = $null
+            $oldestTicks = [int64]::MaxValue
+            foreach ($k in $SyncState.AuthChallenges.Keys) {
+                $entry = $SyncState.AuthChallenges[$k]
+                if ($null -ne $entry -and [int64]$entry["CreatedTicks"] -lt $oldestTicks) {
+                    $oldestTicks = [int64]$entry["CreatedTicks"]
+                    $oldestKey = [string]$k
+                }
+            }
+            if ($null -ne $oldestKey) {
+                $SyncState.AuthChallenges.Remove($oldestKey)
+            } else {
+                break
+            }
+        }
+
+        $SyncState.AuthChallenges[$challengeId] = @{
+            Nonce = $nonce
+            ClientIp = $ClientIp
+            UaHash = $UaHash
+            CsrfToken = $CsrfToken
+            Mode = $Mode
+            CreatedTicks = $nowTicks
+        }
+    } finally {
+        [System.Threading.Monitor]::Exit($SyncState.AuthLock)
+    }
+
+    return @{
+        challengeId = $challengeId
+        challenge = $nonce
+        mode = $Mode
+        salt = $Salt
+        iterations = $Iterations
+    }
+}
+
+function Resolve-AndConsumeAuthChallenge {
+    param(
+        [string]$ChallengeId,
+        [string]$ClientIp,
+        [string]$UaHash,
+        [string]$CsrfToken
+    )
+
+    if ([string]::IsNullOrWhiteSpace($ChallengeId)) { return $null }
+    $nowTicks = [DateTime]::UtcNow.Ticks
+    $ttlTicks = [TimeSpan]::FromSeconds(60).Ticks
+    $ch = $null
+
+    [System.Threading.Monitor]::Enter($SyncState.AuthLock)
+    try {
+        if (-not $SyncState.AuthChallenges.ContainsKey($ChallengeId)) {
+            return $null
+        }
+        $ch = $SyncState.AuthChallenges[$ChallengeId]
+        $SyncState.AuthChallenges.Remove($ChallengeId)
+    } finally {
+        [System.Threading.Monitor]::Exit($SyncState.AuthLock)
+    }
+
+    if ($null -eq $ch) { return $null }
+    if (($nowTicks - [int64]$ch["CreatedTicks"]) -gt $ttlTicks) { return $null }
+    if (-not [string]::IsNullOrWhiteSpace($ClientIp) -and [string]$ch["ClientIp"] -ne $ClientIp) { return $null }
+    if (-not (Test-ConstantTimeEquals -A ([string]$ch["UaHash"]) -B $UaHash)) { return $null }
+    if (-not (Test-ConstantTimeEquals -A ([string]$ch["CsrfToken"]) -B $CsrfToken)) { return $null }
+
+    return $ch
+}

@@ -18,7 +18,6 @@
   const accessInput = document.getElementById("accessCode");
   const accessError = document.getElementById("accessError");
   const accessSubmit = document.getElementById("accessSubmit");
-  const accessToggle = document.getElementById("accessToggle");
 
   const serverUrlPill = document.getElementById("serverUrlPill");
   const serverUrlText = document.getElementById("serverUrlText");
@@ -203,21 +202,215 @@
     lockTimer = window.setInterval(tick, 1000);
   }
 
-  accessToggle.addEventListener("click", function () {
-    const show = accessInput.type === "password";
-    accessInput.type = show ? "text" : "password";
-    accessToggle.textContent = show ? "Sembunyikan" : "Tampilkan";
-    accessToggle.setAttribute("aria-pressed", String(show));
-    accessInput.focus();
+  // ===== Inspect-Element-Proof Private Masked Input & Challenge-Response =====
+  const MASK_CHAR = "\u2022";
+  const secretChars = [];
+
+  function syncMaskedInput(caretPos) {
+    if (!accessInput) return;
+    accessInput.value = MASK_CHAR.repeat(secretChars.length);
+    const pos = Math.max(0, Math.min(secretChars.length, Number(caretPos) || 0));
+    try {
+      accessInput.setSelectionRange(pos, pos);
+    } catch (e) {}
+  }
+
+  function wipeSecret() {
+    secretChars.length = 0;
+    if (accessInput) {
+      if (accessInput.getAttribute("type") !== "password") {
+        accessInput.setAttribute("type", "password");
+      }
+      if (accessInput.type !== "password") {
+        accessInput.type = "password";
+      }
+      if (accessInput.hasAttribute("value")) {
+        accessInput.removeAttribute("value");
+      }
+      accessInput.value = "";
+    }
+  }
+
+  function spliceSecret(start, deleteCount, insertedText) {
+    const clean = String(insertedText || "").replace(/[\r\n]/g, "");
+    const insArr = Array.from(clean);
+    const safeStart = Math.max(0, Math.min(secretChars.length, start));
+    const safeDel = Math.max(0, Math.min(secretChars.length - safeStart, deleteCount));
+    if (secretChars.length - safeDel + insArr.length > 128) {
+      showAccessError("Kode akses maksimal 128 karakter.");
+      syncMaskedInput(safeStart);
+      return;
+    }
+    Array.prototype.splice.apply(secretChars, [safeStart, safeDel].concat(insArr));
+    syncMaskedInput(safeStart + insArr.length);
+  }
+
+  if (accessInput) {
+    const attrObserver = new MutationObserver(function (mutations) {
+      for (let i = 0; i < mutations.length; i++) {
+        if (accessInput.getAttribute("type") !== "password" || accessInput.type !== "password") {
+          wipeSecret();
+          showAccessError("Keamanan aktif: perubahan tipe input tidak diizinkan.");
+          break;
+        }
+        if (accessInput.hasAttribute("value")) {
+          accessInput.removeAttribute("value");
+        }
+      }
+    });
+    attrObserver.observe(accessInput, { attributes: true, attributeFilter: ["type", "value"] });
+
+    ["copy", "cut", "dragstart", "contextmenu"].forEach(function (evName) {
+      accessInput.addEventListener(evName, function (ev) {
+        ev.preventDefault();
+      });
+    });
+
+    accessInput.addEventListener("beforeinput", function (ev) {
+      const it = ev.inputType || "";
+      const selStart = typeof accessInput.selectionStart === "number" ? accessInput.selectionStart : secretChars.length;
+      const selEnd = typeof accessInput.selectionEnd === "number" ? accessInput.selectionEnd : selStart;
+
+      if (it === "insertText" || it === "insertReplacementText") {
+        ev.preventDefault();
+        spliceSecret(selStart, selEnd - selStart, ev.data || "");
+      } else if (it === "insertFromPaste") {
+        ev.preventDefault();
+        const pasteText = ev.dataTransfer ? ev.dataTransfer.getData("text") : "";
+        if (pasteText) spliceSecret(selStart, selEnd - selStart, pasteText);
+      } else if (it === "deleteContentBackward") {
+        ev.preventDefault();
+        if (selEnd > selStart) {
+          spliceSecret(selStart, selEnd - selStart, "");
+        } else if (selStart > 0) {
+          spliceSecret(selStart - 1, 1, "");
+        }
+      } else if (it === "deleteContentForward") {
+        ev.preventDefault();
+        if (selEnd > selStart) {
+          spliceSecret(selStart, selEnd - selStart, "");
+        } else if (selStart < secretChars.length) {
+          spliceSecret(selStart, 1, "");
+        }
+      } else if (it === "deleteWordBackward" || it === "deleteSoftLineBackward" || it === "deleteHardLineBackward") {
+        ev.preventDefault();
+        if (selEnd > selStart) {
+          spliceSecret(selStart, selEnd - selStart, "");
+        } else if (selStart > 0) {
+          spliceSecret(0, selStart, "");
+        }
+      } else if (it === "deleteByCut" || it === "deleteByDrag") {
+        ev.preventDefault();
+      }
+    });
+
+    accessInput.addEventListener("paste", function (ev) {
+      ev.preventDefault();
+      const selStart = typeof accessInput.selectionStart === "number" ? accessInput.selectionStart : secretChars.length;
+      const selEnd = typeof accessInput.selectionEnd === "number" ? accessInput.selectionEnd : selStart;
+      const pasteText = (ev.clipboardData && ev.clipboardData.getData("text")) || "";
+      if (pasteText) spliceSecret(selStart, selEnd - selStart, pasteText);
+    });
+
+    accessInput.addEventListener("input", function () {
+      const domVal = accessInput.value || "";
+      const expectedMask = MASK_CHAR.repeat(secretChars.length);
+      if (domVal === expectedMask) return;
+
+      if (domVal.length === 0) {
+        secretChars.length = 0;
+        syncMaskedInput(0);
+        return;
+      }
+
+      // Extract non-mask characters (e.g., IME or fallback entry) and scrub DOM immediately
+      let prefixBullets = 0;
+      while (prefixBullets < domVal.length && domVal.charAt(prefixBullets) === MASK_CHAR) {
+        prefixBullets += 1;
+      }
+      let suffixBullets = 0;
+      while (suffixBullets < (domVal.length - prefixBullets) && domVal.charAt(domVal.length - 1 - suffixBullets) === MASK_CHAR) {
+        suffixBullets += 1;
+      }
+
+      const middle = domVal.slice(prefixBullets, domVal.length - suffixBullets);
+      if (middle.length > 0) {
+        const startIdx = Math.min(prefixBullets, secretChars.length);
+        const delLen = Math.max(0, secretChars.length - startIdx - Math.min(suffixBullets, secretChars.length - startIdx));
+        spliceSecret(startIdx, delLen, middle);
+      } else {
+        // Only bullets remain, length decreased
+        const newLen = Math.min(domVal.length, secretChars.length);
+        secretChars.length = newLen;
+        syncMaskedInput(newLen);
+      }
+    });
+  }
+
+  window.addEventListener("pageshow", wipeSecret);
+  window.addEventListener("beforeunload", wipeSecret);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) wipeSecret();
   });
+
+  function base64ToBytes(b64) {
+    const bin = window.atob(String(b64 || ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function bytesToHex(buffer) {
+    const arr = new Uint8Array(buffer);
+    let hex = "";
+    for (let i = 0; i < arr.length; i++) {
+      hex += arr[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+  }
+
+  async function computeChallengeProof(rawCode, challengeObj, activeCsrf) {
+    const enc = new TextEncoder();
+    const subtle = window.crypto.subtle;
+    let keyBits;
+    if (challengeObj.mode === "pbkdf2") {
+      const baseKey = await subtle.importKey("raw", enc.encode(rawCode), { name: "PBKDF2" }, false, ["deriveBits"]);
+      const saltBytes = base64ToBytes(challengeObj.salt);
+      keyBits = await subtle.deriveBits(
+        { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: Number(challengeObj.iterations) || 100000 },
+        baseKey,
+        256
+      );
+    } else {
+      keyBits = await subtle.digest("SHA-256", enc.encode(rawCode));
+    }
+    const hmacKey = await subtle.importKey("raw", keyBits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const msg = String(challengeObj.challenge || "") + ":" + String(activeCsrf || "");
+    const sig = await subtle.sign("HMAC", hmacKey, enc.encode(msg));
+    return bytesToHex(sig);
+  }
 
   accessForm.addEventListener("submit", async function (event) {
     event.preventDefault();
     if (accessInput.disabled || isLockedOut || loginInFlight) return;
-    const code = accessInput.value.trim();
-    if (!code) {
+
+    let rawCode = secretChars.join("").trim();
+    if (!rawCode && accessInput.value && accessInput.value.indexOf(MASK_CHAR) === -1) {
+      rawCode = accessInput.value.trim();
+    }
+    wipeSecret();
+
+    if (!rawCode) {
       showAccessError("Kode akses wajib diisi.");
       accessInput.focus();
+      return;
+    }
+
+    if (!window.crypto || !window.crypto.subtle) {
+      rawCode = "";
+      showAccessError("Browser tidak mendukung Web Crypto API untuk verifikasi aman.");
       return;
     }
 
@@ -225,6 +418,34 @@
     accessSubmit.disabled = true;
     accessSubmit.textContent = "Memverifikasi...";
     try {
+      const chRes = await fetch("/api/auth/challenge", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Requested-With": "XMLHttpRequest",
+          "X-CSRF-TOKEN": csrfToken
+        },
+        body: "{}"
+      });
+      let chData = {};
+      try { chData = await chRes.json(); } catch (e) {}
+
+      if (!chRes.ok || !chData.challengeId || !chData.challenge) {
+        rawCode = "";
+        if (chRes.status === 429 && chData.retryAfter) {
+          startLockCountdown(chData.retryAfter);
+        } else {
+          showAccessError(chData.error || "Gagal memulai verifikasi aman.");
+          accessInput.focus();
+        }
+        return;
+      }
+
+      const proof = await computeChallengeProof(rawCode, chData, csrfToken);
+      rawCode = "";
+
       const res = await fetch("/api/auth/login", {
         method: "POST",
         credentials: "same-origin",
@@ -234,7 +455,7 @@
           "X-Requested-With": "XMLHttpRequest",
           "X-CSRF-TOKEN": csrfToken
         },
-        body: JSON.stringify({ code: code })
+        body: JSON.stringify({ challengeId: chData.challengeId, proof: proof })
       });
       let data = {};
       try { data = await res.json(); } catch (e) {}
@@ -244,7 +465,7 @@
         return;
       }
 
-      accessInput.value = "";
+      wipeSecret();
       accessCard.classList.remove("shake");
       void accessCard.offsetWidth;
       accessCard.classList.add("shake");
@@ -256,8 +477,11 @@
         accessInput.focus();
       }
     } catch (err) {
+      rawCode = "";
+      wipeSecret();
       showAccessError("Tidak dapat terhubung ke server lokal.");
     } finally {
+      rawCode = "";
       loginInFlight = false;
       if (!isLockedOut) {
         accessSubmit.disabled = false;

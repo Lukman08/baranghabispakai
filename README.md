@@ -9,10 +9,12 @@ Aplikasi web lokal khusus **Pengendalian Barang Habis Pakai Instalasi IT** yang 
 
 ## ✨ Fitur Utama
 
-- 📋 **Khusus Barang Habis Pakai (Sheet Bulanan `Jan26`–`Des26` + `Semua Bulan`)**  
-  Memisahkan catatan penerimaan & pemasangan berdasarkan bulan dan tahun, lengkap dengan rekap tahunan interaktif dan quick-install (`✓`).
-- 🔐 **Keamanan Ekstra & Mode Sleep 10 Menit (Lokal-Only `127.0.0.1`)**  
+- 📋 **Tampilan & Export 1:1 Excel (`INSTALASI IT SIMRS`)**  
+  Memisahkan catatan penerimaan & pemasangan per sheet (`Jan26`–`Des26` + `Semua Bulan`), lengkap dengan penggabungan sel (`rowspan`) Batch (`NO`, `TGL TERIMA`) dan Item (`NAMA BARANG`, `JUMLAH UNIT`), tanggal Indonesia `DD MMMM YYYY`, pelacakan sisa stok, tombol cepat `＋ Barang` / `＋ Pasang`, serta rekap tahunan interaktif.
+- 🔐 **Keamanan Ekstra Zero-Exposure & Mode Sleep 10 Menit (Lokal-Only `127.0.0.1`)**  
   - Langsung menampilkan layar **Kode Akses** saat dibuka (`/`), dan otomatis masuk ke **Mode Sleep** (jam besar + ikon bulan frosted glass) setelah **10 menit** tanpa aktivitas atau saat menekan tombol **`💤 Sleep 10m`**.
+  - **Anti-Inspect Element & DOM Scrubbing**: Kode akses hanya hidup di closure memori privat JS (`input.value` hanya menampilkan bullet masker), diawasi `MutationObserver` untuk memblokir perubahan `type="text"`, menonaktifkan salin/tempel-keluar, dan tanpa hash bawaan di repository GitHub.
+  - **Challenge-Response Cryptographic Login**: Browser meminta tantangan nonce satu-kali pakai (`POST /api/auth/challenge`) dan hanya mengirim bukti HMAC-SHA256 (`{ challengeId, proof }`) via Web Crypto API — nol plaintext di DevTools Network tab.
   - Hanya berjalan di loopback lokal komputer server (`127.0.0.1`) dengan validasi `Host` header.
   - Autentikasi **PBKDF2-HMAC-SHA256** (100.000 iterasi tersalt) + proteksi brute-force bertingkat.
   - Sesi cookie bertanda tangan **HMAC-SHA256** (`HttpOnly; SameSite=Strict`), terikat IP & User-Agent.
@@ -20,7 +22,7 @@ Aplikasi web lokal khusus **Pengendalian Barang Habis Pakai Instalasi IT** yang 
   - **Strict CSP** berbasis `nonce` per request (tanpa inline script), **Rate Limiter**, **Anti-XXE / Zip-Bomb**, dan **Anti-CSV Formula Injection**.
   - **Audit Log anti-tamper** (`storage/logs/audit.log`) dengan rantai hash HMAC + **Rolling Auto-Backup** (`storage/backups/`).
 - 📥 **Import & Export Multi-Format**  
-  Impor `.xlsx` multi-sheet atau `.csv` anti-duplikat, serta ekspor ke **Excel Multi-Sheet (`.xlsx`)**, **CSV (`.csv`)**, **PDF (Cetak)**, dan **Word (`.docx`)**.
+  Impor `.xlsx` multi-sheet atau `.csv` anti-duplikat, serta ekspor ke **Excel Multi-Sheet (`.xlsx` berisi `MASTER` + `Jan26`–`Des26` dengan `<mergeCells>`)**, **CSV (`.csv`)**, **PDF (Cetak `rowspan`)**, dan **Word (`.docx` dengan `w:vMerge`)**.
 - 🛠️ **Zero-Dependency + Artisan CLI**  
   Berjalan langsung dengan PowerShell 5.1 bawaan Windows + dilengkapi `artisan.ps1` bergaya Laravel.
 
@@ -43,8 +45,8 @@ end-bhp.bat
 
 ### 🧑‍💻 Perintah CLI (`artisan.ps1`)
 ```powershell
+.\artisan.ps1 auth:set-code     # Wajib pada instalasi baru: set kode akses (PBKDF2-HMAC-SHA256)
 .\artisan.ps1 route:list        # Lihat daftar route & middleware
-.\artisan.ps1 auth:set-code     # Ubah kode akses (PBKDF2-HMAC-SHA256)
 .\artisan.ps1 backup:create     # Buat snapshot backup CSV manual
 .\artisan.ps1 db:verify         # Cek integritas SHA-256 database CSV
 .\artisan.ps1 audit:verify      # Cek keutuhan rantai HMAC audit.log

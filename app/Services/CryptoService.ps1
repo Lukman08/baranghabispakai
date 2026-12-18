@@ -65,6 +65,22 @@ function Get-FileSha256Hex {
     }
 }
 
+function Get-HmacSha256HexFromKeyBytes {
+    param(
+        [byte[]]$KeyBytes,
+        [string]$Message
+    )
+    if ($null -eq $KeyBytes -or $KeyBytes.Length -eq 0) { return "" }
+    $hmac = New-Object System.Security.Cryptography.HMACSHA256(,$KeyBytes)
+    try {
+        $msgBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Message)
+        $hashBytes = $hmac.ComputeHash($msgBytes)
+        return (Convert-BytesToHex -Bytes $hashBytes)
+    } finally {
+        $hmac.Dispose()
+    }
+}
+
 function Get-HmacSha256Hex {
     param(
         [string]$KeyHex,
@@ -74,14 +90,7 @@ function Get-HmacSha256Hex {
     if ($keyBytes.Length -eq 0) {
         $keyBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$KeyHex)
     }
-    $hmac = New-Object System.Security.Cryptography.HMACSHA256(,$keyBytes)
-    try {
-        $msgBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Message)
-        $hashBytes = $hmac.ComputeHash($msgBytes)
-        return (Convert-BytesToHex -Bytes $hashBytes)
-    } finally {
-        $hmac.Dispose()
-    }
+    return (Get-HmacSha256HexFromKeyBytes -KeyBytes $keyBytes -Message $Message)
 }
 
 function Test-ConstantTimeEquals {
@@ -242,6 +251,50 @@ function Test-AccessCode {
             return $true
         }
         return $false
+    } finally {
+        [System.Threading.Monitor]::Exit($SyncState.AuthLock)
+    }
+}
+
+function Get-AccessCodeChallengeParams {
+    $credPath = $SyncState.Config.Security.CredentialsPath
+
+    [System.Threading.Monitor]::Enter($SyncState.AuthLock)
+    try {
+        if (Test-Path -LiteralPath $credPath -PathType Leaf) {
+            try {
+                $raw = [System.IO.File]::ReadAllText($credPath, [System.Text.Encoding]::UTF8)
+                $cred = ConvertFrom-FastJson -JsonText $raw
+                $storedHash = [string](Get-ObjProp $cred "hash")
+                if (-not [string]::IsNullOrWhiteSpace($storedHash)) {
+                    $parts = $storedHash.Split('$')
+                    if ($parts.Length -eq 4 -and $parts[0] -eq "pbkdf2_sha256") {
+                        $iter = 0
+                        if ([int]::TryParse($parts[1], [ref]$iter) -and $iter -ge 1000) {
+                            $keyBytes = [System.Convert]::FromBase64String($parts[3])
+                            return @{
+                                Mode = "pbkdf2"
+                                Iterations = $iter
+                                Salt = [string]$parts[2]
+                                KeyBytes = $keyBytes
+                            }
+                        }
+                    }
+                }
+            } catch {}
+        }
+
+        $legacyHash = $SyncState.Config.Security.LegacySha256Hash
+        if (-not [string]::IsNullOrWhiteSpace($legacyHash) -and $legacyHash -match '^[0-9a-fA-F]{64}$') {
+            $keyBytes = Convert-HexToBytes -Hex $legacyHash
+            return @{
+                Mode = "sha256"
+                Iterations = 0
+                Salt = ""
+                KeyBytes = $keyBytes
+            }
+        }
+        return $null
     } finally {
         [System.Threading.Monitor]::Exit($SyncState.AuthLock)
     }

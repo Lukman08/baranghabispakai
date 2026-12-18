@@ -294,7 +294,7 @@ body.is-sleeping .access-field label { color: #c7d8f2; }
 .access-field input {
   width: 100%;
   height: 44px;
-  padding: 0 98px 0 14px;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-input);
@@ -319,23 +319,6 @@ body.is-sleeping .access-field input:focus {
   background: rgba(255, 255, 255, .15);
   box-shadow: 0 0 0 3px rgba(56, 148, 255, .26);
 }
-
-.access-toggle {
-  position: absolute;
-  right: 7px;
-  bottom: 7px;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--blue-dark);
-  font-size: 12px;
-  font-weight: 700;
-}
-.access-toggle:hover { background: var(--blue-soft); }
-body.is-sleeping .access-toggle { color: #84c5ff; }
-body.is-sleeping .access-toggle:hover { background: rgba(77, 168, 255, .18); }
 
 .access-error { margin: 10px 0 0; color: var(--red); font-size: 12px; font-weight: 650; text-align: left; }
 

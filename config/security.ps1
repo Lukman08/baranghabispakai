@@ -44,7 +44,7 @@ function Get-SecurityConfig {
         LockoutResetMinutes = 30
         RateLimits = @{
             api = (Get-EnvIntValue -EnvMap $EnvMap -Key "RATE_LIMIT_API_PER_MIN" -DefaultValue 120 -MinValue 10 -MaxValue 2000)
-            auth = (Get-EnvIntValue -EnvMap $EnvMap -Key "RATE_LIMIT_AUTH_PER_MIN" -DefaultValue 10 -MinValue 3 -MaxValue 100)
+            auth = (Get-EnvIntValue -EnvMap $EnvMap -Key "RATE_LIMIT_AUTH_PER_MIN" -DefaultValue 20 -MinValue 3 -MaxValue 100)
             import = (Get-EnvIntValue -EnvMap $EnvMap -Key "RATE_LIMIT_IMPORT_PER_MIN" -DefaultValue 10 -MinValue 2 -MaxValue 100)
         }
         MaxHeaderBytes = 16384
