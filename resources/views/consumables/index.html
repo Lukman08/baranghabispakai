@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef4fd">
+  <meta name="csrf-token" content="{{CSRF_TOKEN}}">
+  <title>{{APP_NAME}}</title>
+  <script nonce="{{CSP_NONCE}}" src="/assets/js/theme-init.js"></script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='o' x1='0' y1='0' x2='0.9' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffb454'/%3E%3Cstop offset='55%25' stop-color='%23f07b16'/%3E%3Cstop offset='100%25' stop-color='%23c45306'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23o)' stroke='%23ffffff' stroke-opacity='0.65' stroke-width='1.5'/%3E%3Crect x='14' y='12' width='36' height='42' rx='6' fill='%23ffffff' fill-opacity='0.96'/%3E%3Crect x='23' y='8' width='18' height='8' rx='4' fill='%23007aff'/%3E%3Crect x='20' y='24' width='24' height='4.2' rx='2' fill='%23e8771a'/%3E%3Crect x='20' y='33' width='18' height='4.2' rx='2' fill='%23007aff'/%3E%3Crect x='20' y='42' width='21' height='4.2' rx='2' fill='%2316835d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/assets/css/consumables.css">
+</head>
+<body>
+  <main class="shell" id="appShell">
+    <header class="topbar" id="home">
+      <div class="brand">
+        <div class="mac-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <rect x="13" y="10" width="38" height="44" rx="7" fill="#ffffff" fill-opacity=".96"/>
+            <rect x="23" y="6" width="18" height="9" rx="4.5" fill="#007aff"/>
+            <rect x="20" y="23" width="24" height="4.5" rx="2.2" fill="#e8771a"/>
+            <rect x="20" y="32" width="18" height="4.5" rx="2.2" fill="#3a86ff"/>
+            <rect x="20" y="41" width="21" height="4.5" rx="2.2" fill="#16835d"/>
+          </svg>
+        </div>
+        <div>
+          <p class="brand-name">Pengendalian Barang Habis Pakai</p>
+          <p class="brand-caption">Instalasi IT SIMRS · Format 1:1 Excel · Keamanan Ekstra</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="today" id="today"></div>
+        <div class="topbar-controls">
+          <button class="topbar-status" id="serverUrlPill" type="button" title="Klik untuk menyalin alamat server lokal">Lokal Terproteksi · 127.0.0.1:{{APP_PORT}}</button>
+          <button class="topbar-chip-btn" id="quickBackupBtn" type="button" title="Buat snapshot backup database CSV ke storage/backups">💾 Backup</button>
+          <button class="topbar-chip-btn" id="quickSyncBtn" type="button" title="Sinkronkan ulang data dari server"><span class="sync-icon" aria-hidden="true">⟳</span><span>Sync</span></button>
+          <button class="topbar-chip-btn" id="themeToggleBtn" type="button" aria-pressed="false" title="Ubah tema tampilan (Terang / Gelap)">🌙 Gelap</button>
+          <button class="topbar-chip-btn is-sleep-armed" id="serverSleepBtn" type="button" title="Mode sleep otomatis setelah 10 menit tidak aktif. Klik untuk masuk mode sleep sekarang.">💤 Sleep 10m</button>
+          <button class="topbar-chip-btn" id="logoutBtn" type="button" title="Keluar dan kunci sesi">🔒 Logout</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="intro">
+      <div>
+        <h1>Catatan Pengendalian Barang Habis Pakai</h1>
+        <p class="subtitle">Kelola penerimaan &amp; pemasangan barang habis pakai Instalasi IT terpisah per bulan dan tahun secara lokal &amp; aman.</p>
+      </div>
+      <div class="year-bar">
+        <label for="yearSelect">Tahun Catatan</label>
+        <select id="yearSelect" aria-label="Pilih tahun catatan"></select>
+      </div>
+    </section>
+
+    <nav class="section-nav" aria-label="Navigasi bagian utama">
+      <div class="dock-items">
+        <a href="#home"><span class="section-nav-number" aria-hidden="true">01</span>Home</a>
+        <a href="#monthlySheet"><span class="section-nav-number" aria-hidden="true">02</span>Catatan Bulanan</a>
+        <a href="#yearlyRecap"><span class="section-nav-number" aria-hidden="true">03</span>Rekap Tahunan</a>
+      </div>
+      <div class="dock-credit">
+        <span class="credit-signature">
+          From wild ideas to working solutions — crafted with
+          <span class="love" aria-hidden="true">&#9829;</span> by
+          <strong>IT TEAM</strong><span aria-hidden="true">·</span><span class="credit-year">2026</span>
+        </span>
+      </div>
+    </nav>
+
+    <button class="manual-book-bubble" id="manualBookButton" type="button" title="Buka panduan penggunaan" aria-label="Buka Manual Book">
+      <span class="manual-book-bubble-icon" aria-hidden="true">▤</span>
+      <span>Manual Book</span>
+    </button>
+
+    <section class="stats" aria-label="Ringkasan bulan aktif">
+      <div class="health-strip">
+        <div class="health-strip-head">
+          <span id="progressStripLabel">Progres Pemasangan Barang</span>
+          <span id="progressSummaryText">Belum ada data pada periode ini</span>
+        </div>
+        <div class="health-strip-bar" role="img" aria-label="Grafik proporsi pemasangan barang">
+          <div class="health-seg good" id="installedBar"></div>
+          <div class="health-seg warn" id="pendingBar"></div>
+        </div>
+      </div>
+      <div class="summary-metrics">
+        <button class="summary-metric is-active" type="button" data-status-card="">
+          <p class="summary-label">Total Jenis Barang</p>
+          <p class="summary-value" id="metricRows">0</p>
+          <p class="summary-hint" id="metricRowsHint">Klik untuk tampilkan semua</p>
+        </button>
+        <button class="summary-metric" type="button" data-tone="orange" data-status-card="">
+          <p class="summary-label">Total Jumlah Unit</p>
+          <p class="summary-value" id="metricUnits">0</p>
+          <p class="summary-hint">Akumulasi kolom JUMLAH UNIT</p>
+        </button>
+        <button class="summary-metric" type="button" data-tone="good" data-status-card="installed">
+          <p class="summary-label">Unit Sudah Dipasang</p>
+          <p class="summary-value" id="metricInstalled">0</p>
+          <p class="summary-hint">Memiliki TGL PEMASANGAN · klik filter</p>
+        </button>
+        <button class="summary-metric" type="button" data-tone="warning" data-status-card="pending">
+          <p class="summary-label">Sisa / Belum Dipasang</p>
+          <p class="summary-value" id="metricPending">0</p>
+          <p class="summary-hint">Belum terdistribusi / stok IT · klik filter</p>
+        </button>
+      </div>
+    </section>
+
+    <section class="card sheet-tabs-card" aria-label="Pilihan sheet bulan dan tahun">
+      <div class="sheet-tabs-head">
+        <div class="sheet-tabs-title">
+          Sheet Bulan &amp; Tahun <span id="activeSheetBadge">Jan26</span>
+        </div>
+        <span class="sheet-tabs-hint">Klik tab bulan untuk memisahkan tabel &amp; data seperti sheet Excel</span>
+      </div>
+      <div class="sheet-tabs-track" id="monthSheetTabs" role="tablist" aria-label="Sheet bulan"></div>
+    </section>
+
+    <section class="card list-card" id="monthlySheet" aria-labelledby="sheetDocTitle">
+      <div class="sheet-doc-banner">
+        <h2 id="sheetDocTitle">CATATAN PENGENDALIAN BARANG HABIS PAKAI</h2>
+        <p class="doc-sub" id="sheetDocSub">INSTALASI IT SIMRS TAHUN 2026</p>
+        <div class="doc-month" id="sheetDocMonth">BULAN : JANUARI</div>
+      </div>
+
+      <div class="list-header">
+        <div class="card-heading">
+          <div>
+            <h3>Daftar Pengendalian Barang</h3>
+            <p>Kolom NO, TGL TERIMA, NAMA BARANG &amp; JUMLAH UNIT otomatis tergabung (merged) per penerimaan. Gunakan "＋ Pasang" atau "＋ Barang" langsung pada baris.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-primary" id="openFormButton" type="button">＋ Tambah Penerimaan</button>
+            <input id="importFileInput" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
+            <button class="btn btn-secondary" id="importFileButton" type="button" title="Import dari Excel (.xlsx multi-sheet Jan26–Des26) atau CSV (.csv)">↑ Import Excel / CSV</button>
+            <button class="btn btn-accent" id="exportButton" type="button" title="Export ke Excel Multi-Sheet (.xlsx), CSV, PDF, atau Word">Export</button>
+          </div>
+        </div>
+        <div class="list-tools">
+          <label class="sr-only" for="searchInput">Cari barang</label>
+          <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="Cari nama barang, ruangan/unit, keterangan... (Ctrl+K)"></div>
+          <label class="sr-only" for="roomFilter">Filter ruangan/unit</label>
+          <select id="roomFilter" aria-label="Filter ruangan/unit">
+            <option value="">Semua ruangan/unit</option>
+          </select>
+          <label class="sr-only" for="statusFilter">Filter status pemasangan</label>
+          <select id="statusFilter" aria-label="Filter status pemasangan">
+            <option value="">Semua status</option>
+            <option value="installed">Sudah dipasang</option>
+            <option value="pending">Belum dipasang</option>
+          </select>
+        </div>
+        <div class="active-filters-bar" id="activeFiltersBar" hidden></div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="bhp-table excel-sheet-table">
+          <thead>
+            <tr>
+              <th class="col-center">NO</th>
+              <th><button class="th-sort" type="button" data-sort-key="receivedDate">TGL TERIMA <span data-sort-indicator="receivedDate">↕</span></button></th>
+              <th><button class="th-sort" type="button" data-sort-key="itemName">NAMA BARANG <span data-sort-indicator="itemName">↕</span></button></th>
+              <th class="col-center">JUMLAH UNIT</th>
+              <th><button class="th-sort" type="button" data-sort-key="roomUnit">RUANGAN/UNIT <span data-sort-indicator="roomUnit">↕</span></button></th>
+              <th><button class="th-sort" type="button" data-sort-key="installDate">TGL PEMASANGAN <span data-sort-indicator="installDate">↕</span></button></th>
+              <th>KETERANGAN</th>
+              <th class="col-center">AKSI</th>
+            </tr>
+          </thead>
+          <tbody id="tableRows"></tbody>
+        </table>
+        <div class="empty" id="emptyState" hidden>
+          <div class="empty-icon" aria-hidden="true">📋</div>
+          <strong id="emptyTitle">Belum ada catatan barang habis pakai pada bulan ini</strong>
+          <p id="emptyDesc">Klik "＋ Tambah data" untuk mencatat barang baru, atau "↑ Import Excel / CSV" untuk mengimpor dari workbook multi-sheet.</p>
+        </div>
+      </div>
+      <div class="pagination-bar" id="tablePagination" hidden></div>
+      <div class="list-footer">
+        <span id="resultCount">0 baris · 0 unit</span>
+        <span id="storageStatus">Database CSV (pengendalianbaranghabispakai.csv)</span>
+      </div>
+    </section>
+
+    <section class="card recap-card" id="yearlyRecap" aria-labelledby="recapTitle">
+      <header class="recap-header">
+        <div>
+          <h2 id="recapTitle">Rekap Bulanan Tahun 2026</h2>
+          <p>Ringkasan seluruh sheet bulan (Jan–Des). Klik baris bulan untuk langsung membuka tabel bulan tersebut.</p>
+        </div>
+      </header>
+      <div class="table-wrap">
+        <table class="recap-table">
+          <thead>
+            <tr>
+              <th class="col-center">No</th>
+              <th>Sheet</th>
+              <th>Bulan</th>
+              <th class="col-center">Jenis Barang</th>
+              <th class="col-center">Total Unit</th>
+              <th class="col-center">Sudah Dipasang</th>
+              <th class="col-center">Sisa / Belum Dipasang</th>
+            </tr>
+          </thead>
+          <tbody id="yearlyRecapRows"></tbody>
+          <tfoot id="yearlyRecapFoot"></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- Add / Edit Form Modal -->
+    <div class="modal-backdrop" id="formModal" hidden>
+      <section class="card modal-card" role="dialog" aria-modal="true" aria-labelledby="formTitle" tabindex="-1">
+        <div class="modal-heading">
+          <div>
+            <h2 id="formTitle">Tambah Catatan Barang Habis Pakai</h2>
+            <p id="formSubtitle">Kolom bertanda <span class="required">*</span> wajib diisi.</p>
+          </div>
+          <button class="modal-close" id="closeFormButton" type="button" aria-label="Tutup formulir">×</button>
+        </div>
+        <form id="bhpForm" novalidate>
+          <input type="hidden" id="editId">
+          <input type="hidden" id="insertAfterId">
+          <input type="hidden" id="formMode" value="batch">
+          <div class="form-context-banner" id="formContextBanner" hidden></div>
+          <div class="form-grid">
+            <div class="field" id="fieldGroupMonth">
+              <label for="fieldMonth">Sheet / Bulan <span class="required">*</span></label>
+              <select id="fieldMonth" required>
+                <option value="1">Januari</option>
+                <option value="2">Februari</option>
+                <option value="3">Maret</option>
+                <option value="4">April</option>
+                <option value="5">Mei</option>
+                <option value="6">Juni</option>
+                <option value="7">Juli</option>
+                <option value="8">Agustus</option>
+                <option value="9">September</option>
+                <option value="10">Oktober</option>
+                <option value="11">November</option>
+                <option value="12">Desember</option>
+              </select>
+            </div>
+            <div class="field" id="fieldGroupYear">
+              <label for="fieldYear">Tahun <span class="required">*</span></label>
+              <input id="fieldYear" type="number" min="2000" max="2099" step="1" required>
+            </div>
+            <div class="field" id="fieldGroupReceivedDate">
+              <label for="fieldReceivedDate">Tgl Terima <span class="required" id="reqReceivedMark">*</span></label>
+              <div class="date-inline">
+                <input id="fieldReceivedDate" type="text" maxlength="40" placeholder="YYYY-MM-DD / DD-MM-YYYY / STOK SISA">
+                <button class="date-today-btn" type="button" data-fill-today="fieldReceivedDate">Hari ini</button>
+              </div>
+              <span class="field-hint">Bisa tanggal kalender atau teks Excel (mis. <code>STOK SISA THN 2025</code>).</span>
+            </div>
+            <div class="field" id="fieldGroupQuantity">
+              <label for="fieldQuantity">Jumlah Unit <span class="required" id="reqQtyMark">*</span></label>
+              <input id="fieldQuantity" type="text" maxlength="40" placeholder="Contoh: 2 atau 5 pcs">
+            </div>
+            <div class="field full" id="fieldGroupItemName">
+              <label for="fieldItemName">Nama Barang <span class="required" id="reqItemMark">*</span></label>
+              <input id="fieldItemName" type="text" maxlength="200" list="itemNameSuggestions" placeholder="Contoh: Tinta Epson 003 Hitam, Kabel LAN Cat6, Mouse USB...">
+              <datalist id="itemNameSuggestions"></datalist>
+            </div>
+            <div class="field" id="fieldGroupRoomUnit">
+              <label for="fieldRoomUnit">Ruangan / Unit</label>
+              <input id="fieldRoomUnit" type="text" maxlength="150" list="roomUnitSuggestions" placeholder="Kosongkan jika masih stok / isi IT atau ruangan">
+              <datalist id="roomUnitSuggestions"></datalist>
+              <span class="field-hint">Opsional saat penerimaan awal; wajib diisi saat distribusi unit.</span>
+            </div>
+            <div class="field" id="fieldGroupInstallDate">
+              <label for="fieldInstallDate">Tgl Pemasangan</label>
+              <div class="date-inline">
+                <input id="fieldInstallDate" type="text" maxlength="40" placeholder="YYYY-MM-DD atau DD/MM/YYYY">
+                <button class="date-today-btn" type="button" data-fill-today="fieldInstallDate">Hari ini</button>
+              </div>
+              <span class="field-hint">Opsional — kosongkan jika barang belum dipasang.</span>
+            </div>
+            <div class="field full" id="fieldGroupNotes">
+              <label for="fieldNotes">Keterangan</label>
+              <textarea id="fieldNotes" maxlength="500" placeholder="Keterangan tambahan, nomor permintaan, atau catatan pemasangan (opsional)"></textarea>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-secondary" id="cancelFormButton" type="button">Batal</button>
+            <button class="btn btn-primary" id="submitFormButton" type="submit">＋ Simpan Data</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Detail Modal -->
+    <div class="modal-backdrop" id="detailModal" hidden>
+      <section class="card modal-card detail-modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle" tabindex="-1">
+        <div class="modal-heading">
+          <div>
+            <h2 id="detailTitle">Detail Catatan Barang</h2>
+            <p id="detailSubtitle">Informasi lengkap pengendalian barang habis pakai.</p>
+          </div>
+          <button class="modal-close" id="closeDetailButton" type="button" aria-label="Tutup detail">×</button>
+        </div>
+        <div class="detail-grid" id="detailBody"></div>
+        <div class="detail-actions">
+          <button class="btn btn-secondary" id="detailCopyBtn" type="button">Salin Ringkasan</button>
+          <button class="btn btn-primary" id="detailEditBtn" type="button">✎ Edit</button>
+          <button class="btn btn-danger" id="detailDeleteBtn" type="button">Hapus</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Delete Confirm Modal -->
+    <div class="modal-backdrop" id="deleteConfirmModal" hidden>
+      <section class="card modal-card delete-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="deleteConfirmTitle" tabindex="-1">
+        <div class="delete-confirm-icon" aria-hidden="true">!</div>
+        <h2 id="deleteConfirmTitle">Hapus catatan barang?</h2>
+        <p class="delete-confirm-sub">Data ini akan dihapus dari <code>pengendalianbaranghabispakai.csv</code> (auto-backup dibuat sebelum penghapusan).</p>
+        <div class="delete-confirm-details" id="deleteConfirmDetails"></div>
+        <p class="delete-confirm-err" id="deleteConfirmError" hidden></p>
+        <div class="delete-confirm-actions">
+          <button class="btn btn-secondary" id="cancelDeleteButton" type="button">Batal</button>
+          <button class="btn btn-danger" id="confirmDeleteButton" type="button">Ya, hapus data</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Export Modal -->
+    <div class="modal-backdrop" id="exportModal" hidden>
+      <section class="card modal-card export-modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle" tabindex="-1">
+        <div class="modal-heading">
+          <div>
+            <h2 id="exportTitle">Pilih format ekspor</h2>
+            <p id="exportSubtitle">Unduh atau cetak Catatan Pengendalian Barang Habis Pakai.</p>
+          </div>
+          <button class="modal-close" id="closeExportModalButton" type="button" aria-label="Tutup pilihan ekspor">×</button>
+        </div>
+        <div class="export-scope-row" role="group" aria-label="Cakupan ekspor">
+          <button class="export-scope-btn is-active" type="button" data-export-scope="month" id="scopeMonthBtn">Bulan Aktif</button>
+          <button class="export-scope-btn" type="button" data-export-scope="year" id="scopeYearBtn">Semua Bulan (Tahun Ini)</button>
+        </div>
+        <div class="export-options">
+          <button class="export-option" type="button" data-export-format="xlsx">
+            <span class="export-option-icon is-xlsx" aria-hidden="true">XLSX</span>
+            <strong>Excel Multi-Sheet (.xlsx)</strong>
+            <small>12 sheet bulanan (Jan26–Des26) sesuai format resmi</small>
+          </button>
+          <button class="export-option" type="button" data-export-format="csv">
+            <span class="export-option-icon is-csv" aria-hidden="true">CSV</span>
+            <strong>Export CSV (.csv)</strong>
+            <small>Spreadsheet .csv UTF-8 dengan proteksi formula injection</small>
+          </button>
+          <button class="export-option" type="button" data-export-format="pdf">
+            <span class="export-option-icon is-pdf" aria-hidden="true">PDF</span>
+            <strong>Export PDF / Cetak</strong>
+            <small>Laporan resmi siap cetak / Simpan sebagai PDF</small>
+          </button>
+          <button class="export-option" type="button" data-export-format="word">
+            <span class="export-option-icon is-docx" aria-hidden="true">DOCX</span>
+            <strong>Export Word (.docx)</strong>
+            <small>Dokumen Microsoft Word terformat rapi</small>
+          </button>
+        </div>
+        <p class="export-hint"><strong>Tips:</strong> Pilihan <strong>Excel Multi-Sheet (.xlsx)</strong> otomatis membuat seluruh sheet bulan (Jan–Des) untuk tahun terpilih dengan header resmi Instalasi IT, dan dapat diimpor kembali kapan saja.</p>
+      </section>
+    </div>
+
+    <!-- macOS Import Progress Modal -->
+    <div class="modal-backdrop" id="importProgressModal" hidden>
+      <section class="card import-progress-modal" role="dialog" aria-modal="true" aria-labelledby="importProgressWindowTitle" tabindex="-1">
+        <div class="mac-window-bar">
+          <div class="mac-traffic-lights" aria-hidden="true">
+            <span class="mac-dot is-red"></span>
+            <span class="mac-dot is-yellow"></span>
+            <span class="mac-dot is-green"></span>
+          </div>
+          <span class="mac-window-title" id="importProgressWindowTitle">Impor Excel / CSV</span>
+          <button class="modal-close" id="closeImportProgressIcon" type="button" aria-label="Tutup jendela impor" disabled>×</button>
+        </div>
+        <div class="import-progress-body">
+          <div class="import-file-row">
+            <div class="import-file-badge" id="importFileBadge" aria-hidden="true">XLSX</div>
+            <div class="import-file-info">
+              <h2 id="importProgressFileName">Menyiapkan berkas...</h2>
+              <p id="importProgressFileMeta">0 KB</p>
+            </div>
+            <div class="import-percent-readout" id="importProgressPercent">0%</div>
+          </div>
+          <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="importProgressTrack">
+            <div class="import-progress-fill" id="importProgressBar"></div>
+          </div>
+          <div class="import-progress-meta">
+            <span id="importProgressStatus">Membaca berkas...</span>
+            <span id="importProgressPhase">Tahap 1/3</span>
+          </div>
+          <div class="import-progress-summary" id="importProgressSummary" hidden>
+            <div class="import-stat is-added"><span>Ditambahkan</span><strong id="importAddedCount">0</strong></div>
+            <div class="import-stat is-skipped"><span>Sudah Sama</span><strong id="importSkippedCount">0</strong></div>
+            <div class="import-stat"><span>Total Data</span><strong id="importTotalCount">0</strong></div>
+          </div>
+          <div class="import-sheets-note" id="importSheetsNote" hidden></div>
+          <div class="import-progress-error" id="importProgressError" hidden></div>
+          <div class="import-progress-actions">
+            <button class="btn btn-primary import-close-btn" id="closeImportProgressButton" type="button" disabled>Memproses...</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Manual Book Modal -->
+    <div class="modal-backdrop" id="manualBookModal" hidden>
+      <section class="card modal-card manual-modal" role="dialog" aria-modal="true" aria-labelledby="manualBookTitle" tabindex="-1">
+        <div class="modal-heading">
+          <div>
+            <h2 id="manualBookTitle">Panduan Pengendalian Barang Habis Pakai</h2>
+            <p>Instalasi IT · Arsitektur Laravel-Style MVC · Keamanan Ekstra</p>
+          </div>
+          <button class="modal-close" id="closeManualBookButton" type="button" aria-label="Tutup panduan">×</button>
+        </div>
+        <div class="manual-body">
+          <h3>1. Pemisahan Data per Bulan &amp; Tahun</h3>
+          <ul>
+            <li>Gunakan <strong>Tab Sheet Bulan</strong> (<code>Jan26</code>, <code>Feb26</code>, <code>Mar26</code>, ..., <code>Des26</code>) untuk melihat dan mencatat data per bulan, atau pilih <strong>Semua Bulan</strong> untuk melihat seluruh catatan dalam 1 tahun.</li>
+            <li>Pilih tahun pada dropdown <strong>Tahun Catatan</strong> di kanan atas. Seluruh data tersimpan rapi di <code>database/pengendalianbaranghabispakai.csv</code>.</li>
+          </ul>
+          <h3>2. Import Data Excel Multi-Sheet (.xlsx) &amp; CSV (.csv)</h3>
+          <ul>
+            <li>Klik <strong>↑ Import Excel / CSV</strong> lalu pilih file Excel (<code>.xlsx</code>) multi-sheet atau file <code>.csv</code>.</li>
+            <li>Dilindungi anti-XXE dan anti-Zip-Bomb di sisi server serta membuat snapshot backup otomatis sebelum data baru ditambahkan.</li>
+          </ul>
+          <h3>3. Export Laporan Multi-Format</h3>
+          <ul>
+            <li><strong>Excel Multi-Sheet (.xlsx)</strong>: Menghasilkan workbook Excel 12 sheet (<code>Jan26</code>–<code>Des26</code>) dengan format resmi Instalasi IT.</li>
+            <li><strong>CSV / PDF / Word (.docx)</strong>: Ekspor CSV sudah dilindungi dari serangan <em>CSV Formula Injection</em>.</li>
+          </ul>
+          <h3>4. Keamanan Ekstra &amp; Backup</h3>
+          <ul>
+            <li>Server hanya aktif di loopback lokal <code>127.0.0.1</code>, dilindungi PBKDF2-HMAC-SHA256, sesi bertanda tangan HMAC-SHA256, token CSRF, Strict CSP, Rate Limiting, dan Audit Log rantai hash di <code>storage/logs/audit.log</code>.</li>
+            <li><strong>Mode Sleep Otomatis (10 Menit)</strong>: Apabila aplikasi terbuka selama 10 menit tanpa aktivitas, sesi otomatis dikunci ke tampilan Mode Sleep (atau klik <strong>💤 Sleep 10m</strong> kapan saja).</li>
+            <li>Klik tombol <strong>💾 Backup</strong> di kanan atas kapan saja untuk membuat snapshot ke <code>storage/backups/</code>.</li>
+          </ul>
+          <div class="manual-callout">
+            <strong>Pintasan Keyboard:</strong> Tekan <strong>Ctrl + K</strong> atau <strong>/</strong> untuk fokus pencarian, dan <strong>Esc</strong> untuk menutup jendela modal. Dokumentasi teknis lengkap tersedia pada <code>docs/spek.md</code>.
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="notice" id="notice" role="status" aria-live="polite"></div>
+
+  <script nonce="{{CSP_NONCE}}" src="/assets/js/consumables.js"></script>
+</body>
+</html>
