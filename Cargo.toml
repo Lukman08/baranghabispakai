@@ -1,0 +1,36 @@
+[package]
+name = "baranghabispakai"
+version = "3.0.0"
+edition = "2021"
+description = "Aplikasi web lokal Pengendalian Barang Habis Pakai Instalasi IT (Rust + Axum + Tokio)"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "matched-path", "original-uri", "query", "tokio"] }
+bytes = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value", "preserve_order"] }
+arc-swap = "1"
+dashmap = "6"
+sha2 = "0.10"
+hmac = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+subtle = "2"
+rand = "0.8"
+hex = "0.4"
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+brotli = { version = "7", default-features = false, features = ["std"] }
+csv = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.36"
+chrono = { version = "0.4", features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+rpassword = "7"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

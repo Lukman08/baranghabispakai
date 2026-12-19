@@ -1,87 +1,76 @@
-# 📦 Pengendalian Barang Habis Pakai — Instalasi IT
+# 📦 Pengendalian Barang Habis Pakai — Instalasi IT SIMRS
 
-Aplikasi web lokal khusus **Pengendalian Barang Habis Pakai Instalasi IT** yang dirancang dengan **struktur ala Laravel (MVC)**, tampilan **macOS Liquid Glass (Terang & Gelap)**, serta **keamanan ekstra 7 lapis** untuk pencatatan penerimaan dan pemasangan barang habis pakai secara terstruktur per sheet bulan & tahun.
+Aplikasi web lokal **super cepat** khusus **Pengendalian Barang Habis Pakai Instalasi IT SIMRS** yang dirombak total ke bahasa **Rust** (`axum` + `tokio`), dengan struktur proyek **sederhana & datar** (tanpa framework berat ala Laravel), tampilan **macOS Liquid Glass** 1:1 Excel, dan **keamanan ekstra 7 lapis**.
 
 > 🌐 **Repository GitHub**: [`Lukman08/baranghabispakai`](https://github.com/Lukman08/baranghabispakai.git)  
-> 📘 **Dokumentasi Teknis Lengkap**: Baca [`docs/spek.md`](docs/spek.md) untuk spesifikasi infrastruktur, arsitektur keamanan, API, dan SOP operasional.
+> 📘 **Dokumentasi Teknis**: Baca [`docs/spek.md`](docs/spek.md).
 
 ---
 
 ## ✨ Fitur Utama
 
-- 📋 **Tampilan & Export 1:1 Excel (`INSTALASI IT SIMRS`)**  
-  Memisahkan catatan penerimaan & pemasangan per sheet (`Jan26`–`Des26` + `Semua Bulan`), lengkap dengan penggabungan sel (`rowspan`) Batch (`NO`, `TGL TERIMA`) dan Item (`NAMA BARANG`, `JUMLAH UNIT`), tanggal Indonesia `DD MMMM YYYY`, pelacakan sisa stok, tombol cepat `＋ Barang` / `＋ Pasang`, serta rekap tahunan interaktif.
-- 🔐 **Keamanan Ekstra Zero-Exposure & Mode Sleep 10 Menit (Lokal-Only `127.0.0.1`)**  
-  - Langsung menampilkan layar **Kode Akses** saat dibuka (`/`), dan otomatis masuk ke **Mode Sleep** (jam besar + ikon bulan frosted glass) setelah **10 menit** tanpa aktivitas atau saat menekan tombol **`💤 Sleep 10m`**.
-  - **Anti-Inspect Element & DOM Scrubbing**: Kode akses hanya hidup di closure memori privat JS (`input.value` hanya menampilkan bullet masker), diawasi `MutationObserver` untuk memblokir perubahan `type="text"`, menonaktifkan salin/tempel-keluar, dan tanpa hash bawaan di repository GitHub.
-  - **Challenge-Response Cryptographic Login**: Browser meminta tantangan nonce satu-kali pakai (`POST /api/auth/challenge`) dan hanya mengirim bukti HMAC-SHA256 (`{ challengeId, proof }`) via Web Crypto API — nol plaintext di DevTools Network tab.
-  - Hanya berjalan di loopback lokal komputer server (`127.0.0.1`) dengan validasi `Host` header.
-  - Autentikasi **PBKDF2-HMAC-SHA256** (100.000 iterasi tersalt) + proteksi brute-force bertingkat.
-  - Sesi cookie bertanda tangan **HMAC-SHA256** (`HttpOnly; SameSite=Strict`), terikat IP & User-Agent.
-  - Proteksi **CSRF** multi-faktor (`X-CSRF-TOKEN`, `Origin`, `Sec-Fetch-Site`, `X-Requested-With`).
-  - **Strict CSP** berbasis `nonce` per request (tanpa inline script), **Rate Limiter**, **Anti-XXE / Zip-Bomb**, dan **Anti-CSV Formula Injection**.
-  - **Audit Log anti-tamper** (`storage/logs/audit.log`) dengan rantai hash HMAC + **Rolling Auto-Backup** (`storage/backups/`).
-- 📥 **Import & Export Multi-Format**  
-  Impor `.xlsx` multi-sheet atau `.csv` anti-duplikat, serta ekspor ke **Excel Multi-Sheet (`.xlsx` berisi `MASTER` + `Jan26`–`Des26` dengan `<mergeCells>`)**, **CSV (`.csv`)**, **PDF (Cetak `rowspan`)**, dan **Word (`.docx` dengan `w:vMerge`)**.
-- 🛠️ **Zero-Dependency + Artisan CLI**  
-  Berjalan langsung dengan PowerShell 5.1 bawaan Windows + dilengkapi `artisan.ps1` bergaya Laravel.
+- ⚡ **Engine Rust Native (Sangat Kencang & Hemat Memori)**
+  - Binary native terkompilasi dengan `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, dan `strip = "symbols"`.
+  - `ArcSwap` lock-free cache di RAM dengan **pre-compressed Brotli & Gzip + ETag (`304 Not Modified`)**.
+  - Aset frontend (`web/`) dimuat langsung ke RAM saat startup, ditambah `TCP_NODELAY` untuk latensi localhost sub-milidetik.
+  - `DashMap` sharded concurrent state untuk sesi, challenge, lockout, dan rate limiter.
+- 📋 **Tampilan & Export 1:1 Excel (`INSTALASI IT SIMRS`)**
+  - Sheet bulanan (`Jan26`–`Des26` + `Semua Bulan`), header `#D6DCE5`, penggabungan sel (`rowspan`) Batch (`NO`, `TGL TERIMA`) dan Item (`NAMA BARANG`, `JUMLAH UNIT`), tanggal Indonesia `DD MMMM YYYY`, pelacakan sisa stok, tombol cepat `＋ Barang` / `＋ Pasang`, dan rekap tahunan.
+  - Impor `.xlsx` / `.csv` anti-duplikat (pure-Rust `zip` + `quick-xml`, anti-XXE & anti-Zip-Bomb).
+  - Ekspor **Excel Multi-Sheet (`.xlsx` berisi `MASTER` + `Jan26`–`Des26` dengan `<mergeCells>`)**, **CSV (anti-formula injection)**, **PDF (`rowspan`)**, dan **Word (`.docx` dengan `w:vMerge`)**.
+- 🔐 **Keamanan Ekstra Zero-Exposure & Mode Sleep 10 Menit**
+  - Hanya aktif pada loopback lokal (`127.0.0.1`) dengan validasi `Host` header.
+  - **Anti-Inspect Element**: karakter kode akses disimpan di closure privat JS (`input.value` hanya bullet masker), dilindungi `MutationObserver` untuk memblokir perubahan `type="text"`, dan tanpa hash bawaan di repository.
+  - **Challenge-Response Login**: `POST /api/auth/challenge` -> `POST /api/auth/login` hanya mengirim bukti HMAC-SHA256 via Web Crypto API (nol plaintext di Network tab, anti-replay 60 detik).
+  - **PBKDF2-HMAC-SHA256** (100.000 iterasi), cookie sesi bertanda tangan `HMAC-SHA256` (`HttpOnly; SameSite=Strict`), CSRF 4-faktor, Strict CSP nonce, Audit Log rantai hash, dan Rolling Auto-Backup.
+  - Otomatis masuk ke **Mode Sleep** setelah **10 menit** tanpa aktivitas (`/?sleep=1`) atau klik **`💤 Sleep 10m`** (`/?sleep=manual`).
 
 ---
 
-## 🚀 Cara Menjalankan & Menghentikan
-
-### ▶️ Menjalankan Aplikasi
-Klik dua kali file:
-```text
-start-bhp.bat
-```
-Server akan menyala secara lokal di `http://localhost:8765/` (atau port cadangan jika `8765` terpakai) dan browser terbuka otomatis.
-
-### 🛑 Menghentikan Aplikasi
-Klik dua kali file:
-```text
-end-bhp.bat
-```
-
-### 🧑‍💻 Perintah CLI (`artisan.ps1`)
-```powershell
-.\artisan.ps1 auth:set-code     # Wajib pada instalasi baru: set kode akses (PBKDF2-HMAC-SHA256)
-.\artisan.ps1 route:list        # Lihat daftar route & middleware
-.\artisan.ps1 backup:create     # Buat snapshot backup CSV manual
-.\artisan.ps1 db:verify         # Cek integritas SHA-256 database CSV
-.\artisan.ps1 audit:verify      # Cek keutuhan rantai HMAC audit.log
-```
-
----
-
-## 📁 Struktur Proyek (Laravel-Style)
+## 📁 Struktur Proyek (Sederhana & Datar)
 
 ```text
-.
-├── app/
-│   ├── Http/
-│   │   ├── Controllers/        # AuthController, ConsumableController, AssetController, HealthController
-│   │   ├── Middleware/         # EnsureLocalServer, EnforceSecurityHeaders, RateLimiter, VerifyCsrfToken, Authenticate
-│   │   ├── Kernel.ps1          # Pipeline HTTP & dispatcher
-│   │   ├── Request.ps1         # Parser HTTP/1.1 & payload
-│   │   └── Response.ps1        # Gzip, ETag/304, Security Headers
-│   ├── Models/
-│   │   └── Consumable.ps1      # Validasi record, normalisasi, proteksi formula CSV
-│   └── Services/               # CryptoService, AuditLoggerService, SessionService, BackupService, CsvRepositoryService, ExcelImportService, ViewService
-├── bootstrap/                  # app.ps1 & server.ps1 (Loopback TcpListener + RunspacePool)
-├── config/                     # app.ps1, database.ps1, security.ps1
+baranghabispakai/
+├── Cargo.toml                 # Manifest & release optimization profile
+├── src/
+│   ├── main.rs                # Entrypoint server (TCP_NODELAY) & CLI sederhana
+│   ├── lib.rs                 # Ekspor modul & unit test
+│   ├── config.rs              # Loader .env & auto 64-hex APP_KEY
+│   ├── model.rs               # Model CSV, validasi multi-mode, normalisasi tanggal
+│   ├── security.rs            # Kripto, sesi, challenge, lockout, rate limit, audit & backup
+│   ├── storage.rs             # Cache ArcSwap (raw/gzip/br), CSV atomic I/O & importer XLSX/CSV
+│   └── web.rs                 # Axum router, middleware keamanan, RAM assets & API handlers
+├── web/                       # Frontend web (login.html, index.html, css/, js/)
 ├── database/
 │   └── pengendalianbaranghabispakai.csv
-├── docs/
-│   └── spek.md                 # Spesifikasi lengkap infrastruktur, keamanan, API & SOP
-├── public/assets/              # CSS & JS terpisah (tanpa inline script)
-├── resources/views/            # auth/login.html (Access Gate & Sleep Mode), consumables/index.html
-├── routes/                     # web.ps1 & api.ps1
-├── storage/                    # backups/, framework/, logs/
+├── storage/                   # backups/, framework/, logs/
+├── docs/spek.md               # Spesifikasi teknis lengkap
 ├── .env.example
-├── artisan.ps1
 ├── start-bhp.bat / start-bhp.vbs
-└── end-bhp.bat / end-bhp.ps1
+└── end-bhp.bat
+```
+
+---
+
+## 🚀 Cara Menjalankan & CLI
+
+### Menjalankan & Menghentikan
+- **Start**: klik dua kali `start-bhp.bat` (atau `start-bhp.vbs` untuk mode silent).
+- **Stop**: klik dua kali `end-bhp.bat` (atau `Ctrl+C` jika dijalankan dari terminal).
+
+### Build Manual (Jika Diperlukan)
+```powershell
+cargo build --release
+```
+
+### Perintah CLI
+```powershell
+.\target\release\baranghabispakai.exe serve [--port 8765] [--no-browser]
+.\target\release\baranghabispakai.exe set-code     # Wajib pada instalasi baru
+.\target\release\baranghabispakai.exe backup       # Buat snapshot backup CSV manual
+.\target\release\baranghabispakai.exe verify       # Cek integritas SHA-256 CSV & audit.log
+.\target\release\baranghabispakai.exe keygen       # Rotasi APP_KEY baru di .env
+.\target\release\baranghabispakai.exe help
 ```
 
 ---
